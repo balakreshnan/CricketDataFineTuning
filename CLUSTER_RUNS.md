@@ -32,6 +32,10 @@ On every cluster: account `general_sa`, whole-node allocation, large files on `/
 | 12 | 2026-11-14 | Rhea | Cricket RLVR rerun with GPU usage logged on all 32 GPUs | Qwen3.8-27B | Same recipe as row 10 but 120 steps (script default), 122,880 rollouts; run `cricket-rlvr-1114` | 32 GPUs, 1.76 h training (jobs 47941, 47943, 47944); avg utilisation 73% (65-78% per GPU), peak memory 260 of 286.5 GB | Accuracy 97.00% to 99.96%; tokens 734 to 119 (-84%); truncation 0.83% to 0; adapter in private HF repo `Balab2021/Qwen3.8-27B-Cricket-Reasoning-RLVR-120steps` (job 48773) | Done |
 | 13 | 2026-11-23 | Rhea | Speculative decoding benchmark (`rhea/specdec/`), run `specdec-qwen38-rlvr-1123` | Target Qwen3.8-27B + RLVR adapter; drafts Qwen3.5-0.8B/2B/4B/9B (base) | Own decoding loop with cache snapshots (transformers refuses assisted generation for these stateful models); cuDNN attention kernel off; 200 questions, 2/4/8 draft tokens per round | 8 GPUs, 40 min (job 120765); set-up jobs 120135-120720 | Slower than target alone: 36 tok/s alone vs 17-25 tok/s with a draft (best 0.70x, Qwen3.5-2B, 2 tokens per round); acceptance 17-57%; accuracy 100% everywhere | Done |
 | 14 | 2026-11-24 | Rhea | Cricket RL with NeMo RL (`rhea/nemorl/`), run `nemorl-cricket-1124` | Nemotron-3.5-Lightning-30B-A3B | GRPO + LoRA r32 in NeMo RL (Automodel backend, vLLM 0.33 generation, NeMo Gym rewards), 100 steps, 51,200 rollouts | 16 GPUs (4 nodes), about 100 min of steps in 2 jobs (131698, 131714); NeMo Gym evaluation job 132709 | NeMo Gym accuracy 86.50% to 97.71%; tokens 1,565 to 107 (-93%); truncation 9.42% to 0 | Done |
+| 15 | 2026-11-26 | Rhea | Same-harness evaluation of all RL adapters, with throughput and energy (`nemotron/gym_eval.sbatch`, `nemotron/gym_energy.py`) | Nemotron-3.5-Lightning-30B-A3B, Qwen3.8-27B, Qwen3.6-35B-A3B | NeMo Gym 0.7.0, 600 questions x 4 answers, vLLM 0.31 on 1 GPU, GPU power every 15 s | 3 one-node jobs of 14 to 19 min (153920 to 153922) | Nemotron 86.25% to 97.58%, 94.7 to 11.2 mWh per correct answer; Qwen3.8 96.00% to 100.00%, 65.3 to 18.9 mWh; Qwen3.6 93.46% to 99.17%, 103.0 to 13.9 mWh | Done |
+| 16 | 2026-11-26 to 28 | Rhea | Seed and length-coefficient sweep on cricket (`nemorl/sweep.sh`), runs `sweep-c<coef>-s<seed>` | Nemotron-3.5-Lightning-30B-A3B | NeMo RL GRPO + LoRA r32, 60 steps; coefficients 0, 0.1, 0.4, 1.0 x seeds 1 to 3; NeMo Gym evaluation of every adapter | 18 four-node training jobs (294 GPU-hours) and 12 evaluations (jobs 154042 to 154072) | Mean accuracy and tokens: c=0 99.85% / 925; c=0.1 99.40% / 257; c=0.4 97.19% / 124; c=1.0 98.50% / 74 (base 86.4% / 1,585). Energy per correct answer 54.2 / 18.7 / 12.3 / 9.6 mWh (base 94.7). Details in `rhea/nemorl/SWEEP_RESULTS.md` | Done |
+| 17 | 2026-11-28 | Rhea | Second task: GSM8K (`rhea/gsm8k/`), runs `gsm8k-c<coef>-s<seed>` | Nemotron-3.5-Lightning-30B-A3B | Same recipe and harness; 7,473 training and 1,319 test problems; coefficients 0, 0.1, 0.4 x seeds 1 and 2 | 10 four-node training jobs (149 GPU-hours), 7 evaluations (jobs 172139 to 172152, 172714 to 172717) | Base 91.91% / 776 tokens / 6.05% cut off; c=0 95.73% / 352; c=0.1 95.98% / 188; c=0.4 95.03% / 95 (means of 2 seeds) | Done |
+| 18 | 2026-11-29 | Rhea | Extra seeds and adaptive-penalty baselines | Nemotron-3.5-Lightning-30B-A3B | Cricket c=0.1 and 0.4 seeds 4 and 5; GSM8K seed 3 for c=0, 0.1, 0.4; baselines `NRL_PENALTY_MODE=gated` (Short-RL / AALC style) and `lagrangian` (LEASH style) in `nemorl/gym/cricket_qa/app.py` | 7 seed runs submitted (jobs 178466 to 178483); baseline smoke test 178493; baseline runs not yet submitted | No results yet | In progress |
 
 ## Rhea job log
 
@@ -60,6 +64,13 @@ On every cluster: account `general_sa`, whole-node allocation, large files on `/
 | 132709 | 11-24 | NeMo Gym evaluation, base and adapter | 1 | 14:05 | Completed |
 | 132831 | 11-24 | PEFT check of the NeMo RL adapter (apply and merge) | 1 | 2:54 | Completed |
 | 132928 | 11-24 | PEFT check again, then adapter upload to Hugging Face | 1 | 3:24 | Completed |
+| 153916 | 11-26 | NeMo RL smoke test of seed and coefficient parameters, 1 node | 1 | 15:27 | Completed |
+| 153920 to 153922 | 11-26 | NeMo Gym evaluations with energy: Nemotron rerun, Qwen3.8-27B, Qwen3.6-35B-A3B | 1 each | 14:05, 14:11, 19:23 | Completed |
+| 154042 to 154072 | 11-26 to 11-28 | Cricket sweep: 18 training jobs and 12 evaluations | 4 (training), 1 (evaluation) | up to 1:30 each | 25 completed, 5 training jobs ended at the 90-minute limit and were resumed |
+| 172139 | 11-28 | GSM8K download and conversion | 1 | 0:37 | Completed |
+| 172140 to 172152, 172714 to 172717 | 11-28 | GSM8K: base evaluation, 10 training jobs, 6 evaluations | 4 (training), 1 (evaluation) | up to 1:30 each | Completed; 3 training jobs ended at the limit and were resumed |
+| 178466 to 178483 | 11-29 | Extra seeds: 11 training jobs and 7 evaluations | 4 (training), 1 (evaluation) | | In progress |
+| 178493 | 11-29 | Smoke test of the adaptive-penalty baseline, 1 node | 1 | | In progress |
 
 ## Hugging Face repos (under `Balab2021`)
 
@@ -99,6 +110,8 @@ On every cluster: account `general_sa`, whole-node allocation, large files on `/
 | Ptyche runbook | `ptyche/olympics/README.md` |
 | NeMo RL cricket run report (interactive) | `rhea/report/nemorl_cricket_report.html` (builder `rhea/report/build_nemorl.py`) |
 | NeMo RL tools and status | `rhea/nemorl/TOOLS.md` |
+| RL length sweep report: cricket sweep, GSM8K, energy, step timing, GPU telemetry (interactive) | `rhea/paper-report/rl_length_sweep_report.html` (builder `rhea/paper-report/build_report.py`, data in `rhea/paper-report/data/`) |
+| Sweep and GSM8K result tables | `rhea/nemorl/SWEEP_RESULTS.md` |
 
 ## Still on Rhea's Lustre
 
