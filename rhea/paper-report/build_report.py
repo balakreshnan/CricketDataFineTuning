@@ -18,6 +18,8 @@ RAW = HERE / "data" / "sweep_raw.txt"
 EXTRA = HERE / "data" / "sweep_extra.txt"
 GSM = HERE / "data" / "gsm8k_raw.txt"
 GSM_EXTRA = HERE / "data" / "gsm8k_extra.txt"
+MORE = HERE / "data" / "more_raw.txt"
+MORE_EXTRA = HERE / "data" / "more_extra.txt"
 GSM_COEFS = ["0", "0.1", "0.4"]
 GSM_SEEDS = [1, 2]
 GPU_MEM_MIB = 286524
@@ -50,6 +52,21 @@ EARLIER_RUNS = [
     {"method": "NeMo RL (GRPO), 100 steps, c = 0.4", "model": "Nemotron-3.5-Lightning-30B-A3B", "steps": 100,
      "gpus": 16, "hours": 1.62, "gpuh": 26, "hours_approx": True, "scorer": "NeMo Gym"},
 ]
+
+# Answer repetition (found 2026-11-29). The doubled-answer counts of the 18 original runs are not in
+# a data file: they were checked separately and are zero for all except sweep-c0.4-s2 (108 of its
+# 117 wrong answers). Counts for the later runs come from data/more_raw.txt.
+DOUBLED_ORIGINAL = {"sweep-c0.4-s2": 108}
+# Raw-text check without the server's reasoning parser, one answer per question
+# (diagnostic jobs 179185 and 179186).
+RAW_TEXT_CHECK = {"gsm8k-c0.4-s3": {"acc": 91.81, "n": 1319}, "sweep-c0.4-s2": {"acc": 99.17, "n": 600}}
+RAW_MULTI_FINAL = {"run": "gsm8k-c0.4-s3", "count": 1318, "of": 1319}
+# Baseline runs whose evaluation had not finished when data/more_raw.txt was pulled: shown without numbers.
+STILL_RUNNING = []
+# A run counts as affected by answer repetition when at least REP_MIN wrong answers are a doubled correct number.
+# One run (gsm8k-gated-c0.4-s2) has a single such answer out of 5,276, which can happen by chance (e.g. 11 for 1).
+REP_MIN = 5
+GATE_ACC, GATE_COEF, TARGET_TOKENS, CTRL_STEP = 95, 0.4, 256, 0.02
 
 SPECDEC = {"date": "2026-11-23", "alone_tps": 36, "draft_lo": 17, "draft_hi": 25, "best_ratio": 0.70}
 
@@ -98,7 +115,7 @@ def build_extra(sweep, jobs, path=EXTRA, coefs=None):
 
     Rows of runs that are not in `sweep` are ignored (e.g. seed-3 GSM8K runs that are still training).
     """
-    coefs = coefs or COEFS
+    coefs = COEFS if coefs is None else coefs
     known = {r["run"] for r in sweep}
     X = {k: [d for d in v if d["run"] in known] for k, v in read_extra(path).items()}
     steps = collections.defaultdict(dict)
@@ -220,6 +237,60 @@ def build_extra(sweep, jobs, path=EXTRA, coefs=None):
                      "n": len(warm)}}
 
 
+def tel_group(rs):
+    """Phase timings, engine activity, GPU summary and health for one group of runs (one setting)."""
+    I = {k: i for i, k in enumerate(ST)}
+    phase, eng = {}, {}
+    for name, (a, b) in RANGES.items():
+        rows = [x for r in rs for x in r["st"] if a <= x[0] <= b]
+
+        def m(k):
+            return mean((x[I[k]] or 0.0) for x in rows)
+
+        phase[name] = {"gen": m("gen"), "refit": m("refit"), "transfer": m("transfer"),
+                       "logp": m("lpprep") + m("logp"), "train": m("train") + m("tprep"),
+                       "misc": m("ckpt") + m("other"), "total": m("total")}
+        eng[name] = {"active": m("active"), "idle": m("idle"), "inflight": m("inflight"),
+                     "busy": m("active") / (m("active") + m("idle")) * 100}
+    phase["ckpt_when_logged"] = mean(x[I["ckpt"]] for r in rs for x in r["st"] if x[I["ckpt"]] is not None)
+    g = [r["gs"] for r in rs]
+    gc = {k: mean(x[k] for x in g) for k in g[0]}
+    gc["peak"] = max(x["peak"] for x in g)
+    gc["tmax"] = max(x["tmax"] for x in g)
+    gc["kwh_min"], gc["kwh_max"] = min(x["kwh"] for x in g), max(x["kwh"] for x in g)
+    loss = sorted(x[I["loss"]] for r in rs for x in r["st"])
+    kl = sorted(x[I["kl"]] for r in rs for x in r["st"])
+    health = {"loss_med": loss[len(loss) // 2], "loss_min": loss[0], "loss_max": loss[-1],
+              "kl_med": kl[len(kl) // 2], "kl_min": kl[0], "kl_max": kl[-1]}
+    return phase, eng, gc, health
+
+
+def tel_summary(runs):
+    """Figures over all runs with telemetry: warm-up, KL drift, power before anything is loaded, spare jobs."""
+    I = {k: i for i, k in enumerate(ST)}
+    warm = [x for r in runs for x in r["st"] if x[I["warm"]]]
+    nxt = [r["st"][x[0]] for r in runs for x in r["st"] if x[I["warm"]] and x[0] < len(r["st"])]
+
+    def klm(r, a, b):
+        return mean(x[I["kl"]] for x in r["st"] if a <= x[0] <= b)
+
+    top = max(runs, key=lambda r: klm(r, 51, 60))
+    others = [klm(r, 51, 60) for r in runs if r is not top]
+    kl = [x[I["kl"]] for r in runs for x in r["st"]]
+
+    def empty(rs):
+        return mean(row[3] for r in rs for sg in r["gpu"] for row in sg["rows"] if row[1] == 0 and row[0] == 0)
+
+    return {"warm": {"first": mean(x[I["total"]] for x in warm), "next": mean(x[I["total"]] for x in nxt), "n": len(warm)},
+            "klrise": {"run": top["run"], "first": klm(top, 1, 10), "last": klm(top, 51, 60),
+                       "others_lo": min(others), "others_hi": max(others), "n_others": len(others)},
+            "kl_min": min(kl), "kl_max": max(kl), "n_steps": len(kl),
+            "emptyCricket": empty([r for r in runs if r["task"] == "cricket"]),
+            "emptyGsm": empty([r for r in runs if r["task"] == "gsm8k"]),
+            "nostep": [[sg["job"], r["run"], len(sg["rows"]), sum(row[3] for row in sg["rows"]) * 16 / 60 / 1000]
+                       for r in runs for sg in r["gpu"] if sg["off"] is None]}
+
+
 def hours(hms):
     days = 0
     if "-" in hms:
@@ -269,7 +340,134 @@ def energy(e):
             "wh": e["energy_wh"]}
 
 
-def build_gsm8k(cricket_coef, cricket_base):
+def add_rep(r, answers=None, wrong=None, doubled=None):
+    """Attach answer counts and the 'if doubled answers were counted as correct' estimate to a run."""
+    o = r["sum"]["overall"]
+    ns = answers if answers is not None else r["samples"]
+    if wrong is None:
+        wrong = ns - round(o["acc"] / 100 * ns)
+    if doubled is None:
+        doubled = DOUBLED_ORIGINAL.get(r["run"], 0)
+    r["answers"], r["wrong"], r["doubled"] = ns, wrong, doubled
+    r["adj"] = (ns - wrong + doubled) / ns * 100                     # estimate, not a measurement
+    r["adj_mwh"] = r["en"]["wh"] * 1000 / (ns - wrong + doubled)     # energy per correct answer under the same estimate
+    return r
+
+
+def coef_stats(runs, coefs, types=False):
+    out = {}
+    for c in coefs:
+        rs = [r for r in runs if r["c"] == c]
+        d = {"n": len(rs), "seeds": [r["seed"] for r in rs], "n_doubled": sum(r["doubled"] >= REP_MIN for r in rs),
+             "acc": stat(r["sum"]["overall"]["acc"] for r in rs), "adj": stat(r["adj"] for r in rs),
+             "tok": stat(r["sum"]["overall"]["tok"] for r in rs), "trunc": stat(r["sum"]["overall"]["trunc"] for r in rs),
+             "aps": stat(r["en"]["aps"] for r in rs), "power": stat(r["en"]["power"] for r in rs),
+             "mwh": stat(r["en"]["mwh"] for r in rs), "adj_mwh": stat(r["adj_mwh"] for r in rs),
+             "train_gpuh": stat(r["train_gpuh"] for r in rs),
+             "step_first10": mean(row[3] for r in rs for row in r["train"] if row[0] <= 10),
+             "step_last10": mean(row[3] for r in rs for row in r["train"] if row[0] > 50)}
+        clean = [r for r in rs if r["doubled"] == 0]
+        if clean:
+            d["clean"] = {"n": len(clean), "acc": stat(r["sum"]["overall"]["acc"] for r in clean),
+                          "tok": stat(r["sum"]["overall"]["tok"] for r in clean), "mwh": stat(r["en"]["mwh"] for r in clean),
+                          "aps": stat(r["en"]["aps"] for r in clean)}
+        if types:
+            for t in TYPES[1:]:
+                d[t] = stat(r["sum"][t]["acc"] for r in rs)
+        out[c] = d
+    return out
+
+
+def build_more():
+    """Extra seeds and adaptive baselines (data/more_raw.txt). EVAL is keyed by run name."""
+    secs = read_sections(MORE)
+    ev = json.loads(next(l for l in secs["EVAL"] if l.strip()))
+    rows = collections.defaultdict(dict)
+    job_run = {}
+    for line in secs["TRAIN"]:
+        q = line.strip().split(",")
+        if len(q) != 6:
+            continue
+        run, step, job = q[0], int(q[2]), int(q[1].split("-")[1])
+        job_run[job] = run
+        if step not in rows[run] or rows[run][step][0] <= job:
+            rows[run][step] = (job, float(q[3]), float(q[4]), float(q[5]))
+    jobs = {}
+    for line in secs["JOBS"]:
+        q = line.strip().split("|")
+        if len(q) == 5:
+            jobs[int(q[0])] = {"name": q[1], "state": q[2], "hours": hours(q[3]), "nodes": int(q[4])}
+    # Attribute 4-node training jobs to runs: a job that wrote a training log belongs to that run; a
+    # 4-node training job with no log that directly follows it (the chained resume job, which finds
+    # the run finished or continues it) is attributed to the same run.
+    run_jobs = collections.defaultdict(list)
+    last = None
+    tot = {"train_node_h": 0.0, "n_train_jobs": 0, "n_timeout": 0, "n_active": 0, "eval_node_h": 0.0, "n_eval_jobs": 0,
+           "smoke_node_h": 0.0, "n_smoke": 0, "probe_node_h": 0.0, "n_probe": 0, "unattributed": []}
+    for jid in sorted(jobs):
+        j = jobs[jid]
+        kind = j["name"].rsplit(".", 1)[-1]
+        if kind == "train" and j["nodes"] == 4:
+            run = job_run.get(jid) or (last[1] if last and jid - last[0] <= 2 else None)
+            if run:
+                run_jobs[run].append(jid)
+                last = (jid, run)
+            else:
+                tot["unattributed"].append(jid)
+            tot["train_node_h"] += j["hours"] * 4
+            tot["n_train_jobs"] += 1
+            tot["n_timeout"] += j["state"] == "TIMEOUT"
+            tot["n_active"] += j["state"] in ("RUNNING", "PENDING")
+        elif kind == "train":
+            tot["smoke_node_h"] += j["hours"] * j["nodes"]
+            tot["n_smoke"] += 1
+        elif kind == "gymeval":
+            tot["eval_node_h"] += j["hours"] * j["nodes"]
+            tot["n_eval_jobs"] += 1
+        else:
+            tot["probe_node_h"] += j["hours"] * j["nodes"]
+            tot["n_probe"] += 1
+    tot["train_gpu_h"] = tot["train_node_h"] * GPUS_PER_NODE
+    tot["eval_gpu_h"] = tot["eval_node_h"]
+    tot["other_node_h"] = tot["smoke_node_h"] + tot["probe_node_h"]
+
+    def parse(run):
+        m = re.match(r"^(gsm8k-)?(sweep-|gated-|lagr-)?c([0-9.]+)-s(\d+)$", run)
+        kind = {"gated-": "gated", "lagr-": "lagr"}.get(m.group(2), "fixed")
+        return ("gsm8k" if m.group(1) else "cricket"), kind, m.group(3), int(m.group(4))
+
+    runs = []
+    for run, e in ev.items():
+        task, kind, c, seed = parse(run)
+        tj = run_jobs.get(run, [])
+        r = {"run": run, "task": task, "kind": kind, "c": c, "seed": seed, "sum": summ(e["tuned"]),
+             "en": energy(e["energy"]["tuned"]), "idle": e["energy"]["idle_power_w"],
+             "train": [[st, rows[run][st][1], round(rows[run][st][2], 1), rows[run][st][3]] for st in sorted(rows[run])],
+             "jobs": tj, "resumed": sum(1 for j in tj if j in job_run) > 1,
+             "train_gpuh": sum(jobs[j]["hours"] * jobs[j]["nodes"] * GPUS_PER_NODE for j in tj),
+             "job_minutes": sum(jobs[j]["hours"] for j in tj) * 60}
+        add_rep(r, e["answers"], e["wrong"], e["doubled"])
+        if "controller" in e:
+            r["ctrl"] = [[int(x[0]), round(x[1] * 100, 2), x[2], round(x[3], 4)] for x in e["controller"]]
+        runs.append(r)
+    running = []
+    for run in STILL_RUNNING:
+        tj = run_jobs.get(run, [])
+        task, kind, c, seed = parse(run)
+        running.append({"run": run, "task": task, "kind": kind, "c": c, "seed": seed, "jobs": tj,
+                        "steps_logged": len(rows.get(run, {})),
+                        "states": [jobs[j]["state"] for j in tj]})
+    return {"runs": runs, "running": running, "totals": tot, "jobs": jobs}
+
+
+def method_stats(rs):
+    return {"n": len(rs), "n_doubled": sum(r["doubled"] >= REP_MIN for r in rs),
+            "acc": stat(r["sum"]["overall"]["acc"] for r in rs), "adj": stat(r["adj"] for r in rs),
+            "tok": stat(r["sum"]["overall"]["tok"] for r in rs), "aps": stat(r["en"]["aps"] for r in rs),
+            "mwh": stat(r["en"]["mwh"] for r in rs), "power": stat(r["en"]["power"] for r in rs)}
+
+
+def build_gsm8k():
     """Second task: GSM8K (data/gsm8k_raw.txt). Summaries have only the 'overall' key."""
     secs = read_sections(GSM)
     ev = json.loads(next(l for l in secs["EVAL"] if l.strip()))
@@ -314,7 +512,8 @@ def build_gsm8k(cricket_coef, cricket_base):
             e = ev[f"{run}/gym"]
             tj = sorted(run_jobs[run])
             attributed |= set(tj)
-            runs.append({"run": run, "c": c, "seed": sd, "sum": summ(e["tuned"]), "en": energy(e["energy"]["tuned"]),
+            runs.append({"run": run, "c": c, "seed": sd, "task": "gsm8k", "kind": "fixed", "samples": e["tuned"]["overall"]["samples"],
+                         "sum": summ(e["tuned"]), "en": energy(e["energy"]["tuned"]),
                          "train": [[st, rows[run][st][1], round(rows[run][st][2], 1), rows[run][st][3]]
                                    for st in sorted(rows[run])],
                          "jobs": tj, "resumed": len(tj) > 1,
@@ -326,22 +525,10 @@ def build_gsm8k(cricket_coef, cricket_base):
     tot["unattributed_train_jobs"] = sorted(j for j, v in jobs.items() if v["name"].endswith(".train") and j not in attributed)
     tot["nostep_jobs"] = [[sg["job"], r["run"]] for r in runs for sg in r["gpu"] if sg["off"] is None]
     tot["n_resumed"] = sum(r["resumed"] for r in runs)
-    coef = {}
-    for c in GSM_COEFS:
-        rs = [r for r in runs if r["c"] == c]
-        coef[c] = {"acc": stat(r["sum"]["overall"]["acc"] for r in rs), "tok": stat(r["sum"]["overall"]["tok"] for r in rs),
-                   "trunc": stat(r["sum"]["overall"]["trunc"] for r in rs), "aps": stat(r["en"]["aps"] for r in rs),
-                   "power": stat(r["en"]["power"] for r in rs), "mwh": stat(r["en"]["mwh"] for r in rs)}
-    bo = base["sum"]["overall"]
-
-    def cmp_row(acc, tok, mwh, bacc, btok, bmwh):
-        return {"gain": acc - bacc, "tokred": (1 - tok / btok) * 100, "efac": bmwh / mwh}
-
-    cmp = {"cricket": {c: cmp_row(cricket_coef[c]["acc"]["mean"], cricket_coef[c]["tok"]["mean"], cricket_coef[c]["mwh"]["mean"],
-                                  cricket_base["acc"], cricket_base["tok"], cricket_base["en"]["mwh"]) for c in COEFS},
-           "gsm8k": {c: cmp_row(coef[c]["acc"]["mean"], coef[c]["tok"]["mean"], coef[c]["mwh"]["mean"],
-                                bo["acc"], bo["tok"], base["en"]["mwh"]) for c in GSM_COEFS}}
-    return {"coefs": GSM_COEFS, "runs": runs, "base": base, "coef": coef, "totals": tot, "cmp": cmp,
+    for r in runs:
+        add_rep(r)
+        r["job_minutes"] = sum(jobs[jb]["hours"] for jb in r["jobs"]) * 60
+    return {"coefs": GSM_COEFS, "runs": runs, "base": base, "totals": tot,
             "gcoef": gx["gcoef"], "phase": gx["phase"], "eng": gx["eng"], "emptyPower": gx["emptyPower"]}
 
 
@@ -390,7 +577,8 @@ def build_data():
             steps = sorted(rows[run])
             tj = sorted(run_jobs[run])
             sweep.append({
-                "run": run, "c": c, "seed": s,
+                "run": run, "c": c, "seed": s, "task": "cricket", "kind": "fixed",
+                "samples": e["tuned"]["overall"]["samples"],
                 "sum": summ(e["tuned"]), "en": energy(e["energy"]["tuned"]),
                 "idle": e["energy"]["idle_power_w"],
                 "train": [[st, rows[run][st][1], round(rows[run][st][2], 1), rows[run][st][3]] for st in steps],
@@ -400,22 +588,19 @@ def build_data():
 
     extra = build_extra(sweep, jobs)
 
-    coef = {}
-    for c in COEFS:
-        rs = [r for r in sweep if r["c"] == c]
-        coef[c] = {
-            "acc": stat(r["sum"]["overall"]["acc"] for r in rs),
-            "tok": stat(r["sum"]["overall"]["tok"] for r in rs),
-            "trunc": stat(r["sum"]["overall"]["trunc"] for r in rs),
-            "aps": stat(r["en"]["aps"] for r in rs),
-            "power": stat(r["en"]["power"] for r in rs),
-            "mwh": stat(r["en"]["mwh"] for r in rs),
-            "train_gpuh": stat(r["train_gpuh"] for r in rs),
-            "step_first10": mean(row[3] for r in rs for row in r["train"] if row[0] <= 10),
-            "step_last10": mean(row[3] for r in rs for row in r["train"] if row[0] > 50),
-        }
-        for t in TYPES[1:]:
-            coef[c][t] = stat(r["sum"][t]["acc"] for r in rs)
+    for r in sweep:
+        add_rep(r)
+        r["job_minutes"] = sum(jobs[jb]["hours"] for jb in r["jobs"]) * 60
+
+    # --- extra seeds and adaptive baselines; their telemetry is in data/more_extra.txt ------------
+    more = build_more()
+    mr = more["runs"]
+    build_extra(mr, more["jobs"], MORE_EXTRA, coefs=[])   # attaches st / gpu / gs to each run
+    for r in mr:
+        r["job_minutes"] = sum(more["jobs"][jb]["hours"] for jb in r["jobs"]) * 60
+    order = lambda r: (COEFS.index(r["c"]), r["seed"])
+    ck = sorted(sweep + [r for r in mr if r["task"] == "cricket" and r["kind"] == "fixed"], key=order)
+    coef = coef_stats(ck, COEFS, types=True)
 
     # --- base, original run, other models -------------------------------------------------------
     o1, o2 = ev["nemorl-cricket-1124/gym"], ev["nemorl-cricket-1124/gym-energy"]
@@ -459,8 +644,55 @@ def build_data():
               "n_resumed": sum(r["resumed"] for r in sweep)}
     idle = [e["energy"]["idle_power_w"] for e in ev.values() if "energy" in e]
 
-    gsm = build_gsm8k(coef, base)
-    return {"G": gsm, "coefs": COEFS, "sweep": sweep, "coef": coef, "base": base, "baseEvals": base_evals,
+    gsm = build_gsm8k()
+    gsm["ev"] = sorted(gsm["runs"] + [r for r in mr if r["task"] == "gsm8k" and r["kind"] == "fixed"], key=order)
+    gsm["coef"] = coef_stats(gsm["ev"], GSM_COEFS)
+    gsm["bl"] = [r for r in mr if r["task"] == "gsm8k" and r["kind"] != "fixed"]
+    gsm["running"] = more["running"]
+    bo, ben = gsm["base"]["sum"]["overall"], gsm["base"]["en"]
+
+    def cmp_row(acc, tok, mwh, bacc, btok, bmwh):
+        return {"gain": acc - bacc, "tokred": (1 - tok / btok) * 100, "efac": bmwh / mwh}
+
+    gsm["cmp"] = {
+        "cricket": {c: cmp_row(coef[c]["acc"]["mean"], coef[c]["tok"]["mean"], coef[c]["mwh"]["mean"],
+                               base["acc"], base["tok"], base["en"]["mwh"]) for c in COEFS},
+        "gsm8k": {c: cmp_row(gsm["coef"][c]["acc"]["mean"], gsm["coef"][c]["tok"]["mean"], gsm["coef"][c]["mwh"]["mean"],
+                             bo["acc"], bo["tok"], ben["mwh"]) for c in GSM_COEFS},
+        "gsm8k_adj": {c: cmp_row(gsm["coef"][c]["adj"]["mean"], gsm["coef"][c]["tok"]["mean"], gsm["coef"][c]["adj_mwh"]["mean"],
+                                 bo["acc"], bo["tok"], ben["mwh"]) for c in GSM_COEFS}}
+    bl = {k: [r for r in mr if r["task"] == "cricket" and r["kind"] == k] for k in ("gated", "lagr")}
+    blstat = {k: method_stats(v) for k, v in bl.items()}
+    blstat["fixed01"] = method_stats([r for r in ck if r["c"] == "0.1"])
+    blstat["fixed04"] = method_stats([r for r in ck if r["c"] == "0.4"])
+    every = ck + bl["gated"] + bl["lagr"] + gsm["ev"] + gsm["bl"]
+    # --- telemetry aggregates per setting, over all runs (first 18 and the 17 newer ones)
+    for r in every:
+        r["set"] = r["c"] if r["kind"] == "fixed" else r["kind"]
+    tset = []
+    for task, coefs in (("cricket", COEFS), ("gsm8k", GSM_COEFS)):
+        for key in coefs + ["gated", "lagr"]:
+            rs = [r for r in every if r["task"] == task and r["set"] == key]
+            if rs:
+                ph, en, gc, hl = tel_group(rs)
+                tset.append({"task": task, "set": key, "n": len(rs), "runs": [r["run"] for r in rs],
+                             "phase": ph, "eng": en, "g": gc, "health": hl})
+
+    def by_set(task, field, coefs):
+        return {t["set"]: t[field] for t in tset if t["task"] == task and t["set"] in coefs}
+
+    for field, key in (("phase", "phase"), ("eng", "eng"), ("g", "gcoef"), ("health", "health")):
+        extra[key] = by_set("cricket", field, COEFS)
+        if key != "health":
+            gsm[key] = by_set("gsm8k", field, GSM_COEFS)
+    ts = tel_summary(every)
+    extra.update(warm=ts["warm"], klrise=ts["klrise"], emptyPower=ts["emptyCricket"])
+    gsm["emptyPower"] = ts["emptyGsm"]
+    rep = {"n_adapters": len(every), "affected": [r["run"] for r in every if r["doubled"] >= REP_MIN],
+           "n_clean": sum(r["doubled"] == 0 for r in every), "raw": RAW_TEXT_CHECK, "multi": RAW_MULTI_FINAL}
+    return {"tset": tset, "telsum": ts, "ck": ck, "bl": bl, "blstat": blstat, "rep": rep, "moreTotals": more["totals"],
+            "ctrlCfg": {"gateAcc": GATE_ACC, "gateCoef": GATE_COEF, "target": TARGET_TOKENS, "step": CTRL_STEP},
+            "G": gsm, "coefs": COEFS, "sweep": sweep, "coef": coef, "base": base, "baseEvals": base_evals,
             "origEvals": orig_evals, "archs": archs, "earlier": earlier, "totals": totals,
             "idle": {"min": min(idle), "max": max(idle)}, **extra}
 
@@ -491,7 +723,7 @@ def tokens_for(D):
         k[f"{tag}_step_first"] = n(s["step_first10"])
         k[f"{tag}_step_last"] = n(s["step_last10"])
         k[f"{tag}_trunc"] = n(s["trunc"]["mean"], 2)
-    ps = [r["en"]["samples"] for r in D["sweep"]]
+    ps = [r["en"]["samples"] for r in D["ck"]]
     k["ps_lo"], k["ps_hi"] = str(min(ps)), str(max(ps))
     k["base_acc"] = n(b["acc"], 1)
     k["base_acc2"] = n(b["acc"], 2)
@@ -572,6 +804,11 @@ def tokens_for(D):
     k["kl_max"] = f"{max(D['health'][cc]['kl_max'] for cc in COEFS):.4f}"
     k["kl_med_lo"] = f"{min(D['health'][cc]['kl_med'] for cc in COEFS):.4f}"
     k["kl_med_hi"] = f"{max(D['health'][cc]['kl_med'] for cc in COEFS):.4f}"
+    k["kl_min"], k["kl_max"] = f"{D['telsum']['kl_min']:.4f}", f"{D['telsum']['kl_max']:.4f}"
+    k["kl_med_lo"] = f"{min(t_['health']['kl_med'] for t_ in D['tset']):.4f}"
+    k["kl_med_hi"] = f"{max(t_['health']['kl_med'] for t_ in D['tset']):.4f}"
+    k["kl_steps"] = n(D["telsum"]["n_steps"])
+    k["klr_n_others"] = str(D["klrise"]["n_others"])
     kr = D["klrise"]
     k["klr_run"] = kr["run"]
     k["klr_first"], k["klr_last"] = f"{kr['first']:.4f}", f"{kr['last']:.4f}"
@@ -583,35 +820,151 @@ def tokens_for(D):
     gb = G["base"]["sum"]["overall"]
     k["gs_base_acc"], k["gs_base_tok"], k["gs_base_trunc"] = n(gb["acc"], 2), n(gb["tok"]), n(gb["trunc"], 2)
     k["gs_base_mwh"], k["gs_base_aps"] = n(G["base"]["en"]["mwh"], 1), n(G["base"]["en"]["aps"], 1)
+    ev = G["ev"]
+
+    def lst(vals, d=2):
+        v = [n(x, d) for x in vals]
+        return ", ".join(v[:-1]) + " and " + v[-1]
+
     for cc, tag in zip(GSM_COEFS, ["c0", "c01", "c04"]):
-        rs = [r for r in G["runs"] if r["c"] == cc]
-        st, cm = G["coef"][cc], G["cmp"]["gsm8k"][cc]
+        rs = [r for r in ev if r["c"] == cc]
+        st, cm, ca = G["coef"][cc], G["cmp"]["gsm8k"][cc], G["cmp"]["gsm8k_adj"][cc]
         k[f"gs_{tag}_acc"] = n(st["acc"]["mean"], 2)
-        k[f"gs_{tag}_a1"], k[f"gs_{tag}_a2"] = (n(r["sum"]["overall"]["acc"], 2) for r in rs)
+        k[f"gs_{tag}_adj"] = n(st["adj"]["mean"], 2)
+        k[f"gs_{tag}_accs"] = lst(r["sum"]["overall"]["acc"] for r in rs)
         k[f"gs_{tag}_tok"] = n(st["tok"]["mean"])
-        k[f"gs_{tag}_t1"], k[f"gs_{tag}_t2"] = (n(r["sum"]["overall"]["tok"]) for r in rs)
+        k[f"gs_{tag}_toks"] = lst((r["sum"]["overall"]["tok"] for r in rs), 0)
         k[f"gs_{tag}_mwh"] = n(st["mwh"]["mean"], 1)
-        k[f"gs_{tag}_m1"], k[f"gs_{tag}_m2"] = (n(r["en"]["mwh"], 1) for r in rs)
-        k[f"gs_{tag}_gain"] = n(cm["gain"], 2)
+        k[f"gs_{tag}_gain"] = ("+" if cm["gain"] >= 0 else "&minus;") + n(abs(cm["gain"]), 2)
+        k[f"gs_{tag}_gain_adj"] = ("+" if ca["gain"] >= 0 else "&minus;") + n(abs(ca["gain"]), 2)
         k[f"gs_{tag}_ratio"] = n(gb["tok"] / st["tok"]["mean"], 1)
         k[f"gs_{tag}_tokred"] = n(cm["tokred"])
         k[f"gs_{tag}_efac"] = n(cm["efac"], 1)
-        k[f"gs_{tag}_sdiff"] = n(st["acc"]["max"] - st["acc"]["min"], 2)
-    gains = [G["cmp"]["gsm8k"][cc]["gain"] for cc in GSM_COEFS]
-    rgain = [r["sum"]["overall"]["acc"] - gb["acc"] for r in G["runs"]]
-    k["gs_gain_lo"], k["gs_gain_hi"] = n(min(gains), 2), n(max(gains), 2)
+        k[f"gs_{tag}_efac_adj"] = n(ca["efac"], 1)
+        cl = st["clean"]
+        k[f"gs_{tag}_clean_n"] = str(cl["n"])
+        k[f"gs_{tag}_clean_acc"] = n(cl["acc"]["mean"], 2)
+        k[f"gs_{tag}_clean_tok"] = n(cl["tok"]["mean"])
+        k[f"gs_{tag}_clean_mwh"] = n(cl["mwh"]["mean"], 1)
+        k[f"gs_{tag}_clean_mwhs"] = lst((r["en"]["mwh"] for r in rs if r["doubled"] == 0), 1)
+        k[f"gs_{tag}_clean_ratio"] = n(gb["tok"] / cl["tok"]["mean"], 1)
+        k[f"gs_{tag}_clean_efac"] = n(G["base"]["en"]["mwh"] / cl["mwh"]["mean"], 1)
+        k[f"gs_{tag}_aps"] = n(st["aps"]["mean"], 1)
+    clean = [r for r in ev if r["doubled"] == 0]
+    lenclean = [r for r in clean if r["c"] != "0"]
+    k["gs_n_ev"], k["gs_n_clean"], k["gs_n_lenclean"] = str(len(ev)), str(len(clean)), str(len(lenclean))
+    k["gs_acc_lo"] = n(min(r["sum"]["overall"]["acc"] for r in clean), 2)
+    k["gs_acc_hi"] = n(max(r["sum"]["overall"]["acc"] for r in clean), 2)
+    k["gs_len_clean_lo"] = n(min(r["sum"]["overall"]["acc"] for r in lenclean), 2)
+    k["gs_len_clean_hi"] = n(max(r["sum"]["overall"]["acc"] for r in lenclean), 2)
+    rgain = [r["sum"]["overall"]["acc"] - gb["acc"] for r in clean]
     k["gs_rgain_lo"], k["gs_rgain_hi"] = n(min(rgain), 2), n(max(rgain), 2)
-    means = [G["coef"][cc]["acc"]["mean"] for cc in GSM_COEFS]
-    k["gs_mean_spread"] = n(max(means) - min(means), 2)
-    k["gs_seed_spread"] = n(max(G["coef"][cc]["acc"]["max"] - G["coef"][cc]["acc"]["min"] for cc in GSM_COEFS), 2)
-    k["gs_c04_cost"] = n(max(means) - G["coef"]["0.4"]["acc"]["mean"], 2)
-    k["gs_acc_lo"] = n(min(r["sum"]["overall"]["acc"] for r in G["runs"]), 2)
-    k["gs_acc_hi"] = n(max(r["sum"]["overall"]["acc"] for r in G["runs"]), 2)
-    tr = sorted(G["runs"], key=lambda r: r["sum"]["overall"]["trunc"])
-    k["gs_trunc_top"], k["gs_trunc_top_run"] = n(tr[-1]["sum"]["overall"]["trunc"], 2), tr[-1]["run"]
-    k["gs_trunc_rest"] = n(tr[-2]["sum"]["overall"]["trunc"], 2)
-    k["gs_err_lo"] = n(100 - max(r["sum"]["overall"]["acc"] for r in G["runs"]), 2)
-    k["gs_err_hi"] = n(100 - min(r["sum"]["overall"]["acc"] for r in G["runs"]), 2)
+    adjm = [G["coef"][cc]["adj"]["mean"] for cc in GSM_COEFS]
+    k["gs_adj_spread"] = n(max(adjm) - min(adjm), 2)
+    k["gs_trunc_max"] = n(max(r["sum"]["overall"]["trunc"] for r in ev), 2)
+    k["gs_err_lo"] = n(100 - max(r["sum"]["overall"]["acc"] for r in clean), 2)
+    k["gs_err_hi"] = n(100 - min(r["sum"]["overall"]["acc"] for r in clean), 2)
+    k["gs_base_acc1"] = n(gb["acc"], 1)
+    k["gs_base_tok_ratio"] = n(1 / (gb["trunc"] / 100))
+
+    # --- cricket: extra seeds, baselines
+    ck = D["ck"]
+    k["n_ck"] = str(len(ck))
+    for cc, tag in zip(COEFS, ["c0", "c01", "c04", "c10"]):
+        k[f"{tag}_n"] = str(c[cc]["n"])
+        k[f"{tag}_adj"] = n(c[cc]["adj"]["mean"], 2)
+        k[f"{tag}_adj_lo"], k[f"{tag}_adj_hi"] = n(c[cc]["adj"]["min"], 2), n(c[cc]["adj"]["max"], 2)
+        k[f"{tag}_gap"] = n(c["0"]["acc"]["mean"] - c[cc]["acc"]["mean"], 2)
+    for key, tag in (("gated", "bg"), ("lagr", "bl"), ("fixed01", "bf1"), ("fixed04", "bf4")):
+        st = D["blstat"][key]
+        k[f"{tag}_n"] = str(st["n"])
+        k[f"{tag}_acc"] = n(st["acc"]["mean"], 2)
+        k[f"{tag}_acc_lo"], k[f"{tag}_acc_hi"] = n(st["acc"]["min"], 2), n(st["acc"]["max"], 2)
+        k[f"{tag}_adj"] = n(st["adj"]["mean"], 2)
+        k[f"{tag}_tok"] = n(st["tok"]["mean"])
+        k[f"{tag}_tok_lo"], k[f"{tag}_tok_hi"] = n(st["tok"]["min"]), n(st["tok"]["max"])
+        k[f"{tag}_mwh"] = n(st["mwh"]["mean"], 1)
+        k[f"{tag}_aps"] = n(st["aps"]["mean"], 1)
+    lg, gt_ = D["bl"]["lagr"], D["bl"]["gated"]
+    peaks = [max(r["ctrl"], key=lambda x: x[3]) for r in lg]
+    k["l_peak_lo"], k["l_peak_hi"] = n(min(x[3] for x in peaks), 2), n(max(x[3] for x in peaks), 2)
+    k["l_peak_s_lo"], k["l_peak_s_hi"] = str(min(x[0] for x in peaks)), str(max(x[0] for x in peaks))
+    cross = [next(x[0] for x in r["ctrl"] if x[2] < TARGET_TOKENS) for r in lg]
+    k["l_cross_lo"], k["l_cross_hi"] = str(min(cross)), str(max(cross))
+    k["l_final_lo"], k["l_final_hi"] = n(min(r["ctrl"][-1][3] for r in lg), 2), n(max(r["ctrl"][-1][3] for r in lg), 2)
+    k["l_ftok_lo"], k["l_ftok_hi"] = n(min(r["ctrl"][-1][2] for r in lg)), n(max(r["ctrl"][-1][2] for r in lg))
+    last10 = [mean(x[2] for x in r["ctrl"][-10:]) for r in lg]
+    k["l_l10_lo"], k["l_l10_hi"] = n(min(last10)), n(max(last10))
+    dec = CTRL_STEP * (TARGET_TOKENS - mean(last10)) / TARGET_TOKENS
+    k["l_l10_mean"] = n(mean(last10))
+    k["l_dec"] = n(dec, 3)
+    k["l_steps_zero"] = n(mean(r["ctrl"][-1][3] for r in lg) / dec)
+    k["l_ev_tok_lo"], k["l_ev_tok_hi"] = n(min(r["sum"]["overall"]["tok"] for r in lg)), n(max(r["sum"]["overall"]["tok"] for r in lg))
+    first_on = [next(x[0] for x in r["ctrl"] if x[3] > 0) for r in gt_]
+    steps_on = [sum(1 for x in r["ctrl"] if x[3] > 0) for r in gt_]
+    k["g_on_lo"], k["g_on_hi"] = str(min(first_on)), str(max(first_on))
+    k["g_steps_lo"], k["g_steps_hi"] = str(min(steps_on)), str(max(steps_on))
+    gg = G["bl"][0]
+    k["gg_run"] = gg["run"]
+    k["gg_acc"], k["gg_tok"] = n(gg["sum"]["overall"]["acc"], 2), n(gg["sum"]["overall"]["tok"])
+    k["gg_mwh"], k["gg_aps"] = n(gg["en"]["mwh"], 1), n(gg["en"]["aps"], 1)
+    k["gg_on"] = str(sum(1 for x in gg["ctrl"] if x[3] > 0))
+    k["gg_first"] = str(next(x[0] for x in gg["ctrl"] if x[3] > 0))
+    k["n_running"] = str(len(G["running"]))
+    k["running_list"] = ", ".join("<code>%s</code>" % r["run"] for r in G["running"])
+
+    # --- answer repetition
+    rp = D["rep"]
+    k["n_adapters"], k["n_clean"], k["n_affected"] = str(rp["n_adapters"]), str(rp["n_clean"]), str(len(rp["affected"]))
+    every = ck + gt_ + lg + ev + G["bl"]
+    byname = {r["run"]: r for r in every}
+    for tag, run in (("s2", "sweep-c0.4-s2"), ("g3", "gated-c0.4-s3"), ("q01", "gsm8k-c0.1-s3"), ("q04", "gsm8k-c0.4-s3")):
+        r = byname[run]
+        k[f"rp_{tag}_dbl"], k[f"rp_{tag}_wrong"], k[f"rp_{tag}_n"] = n(r["doubled"]), n(r["wrong"]), n(r["answers"])
+        k[f"rp_{tag}_acc"], k[f"rp_{tag}_adj"] = n(r["sum"]["overall"]["acc"], 2), n(r["adj"], 2)
+    assert sorted(rp["affected"]) == sorted(["sweep-c0.4-s2", "gated-c0.4-s3", "gsm8k-c0.1-s3", "gsm8k-c0.4-s3"]), rp["affected"]
+    k["raw_q04"], k["raw_q04_n"] = n(RAW_TEXT_CHECK["gsm8k-c0.4-s3"]["acc"], 2), n(RAW_TEXT_CHECK["gsm8k-c0.4-s3"]["n"])
+    k["raw_s2"], k["raw_s2_n"] = n(RAW_TEXT_CHECK["sweep-c0.4-s2"]["acc"], 2), n(RAW_TEXT_CHECK["sweep-c0.4-s2"]["n"])
+    k["raw_multi"], k["raw_multi_of"] = n(RAW_MULTI_FINAL["count"]), n(RAW_MULTI_FINAL["of"])
+    k["v_trunc_max"] = n(max(r["sum"]["overall"]["trunc"] for r in every), 2)
+
+    # --- value / conclusion figures (recomputed, not typed in)
+    cm_ = [c[cc]["acc"]["mean"] for cc in COEFS]
+    k["v_ck_lo"], k["v_ck_hi"] = n(min(cm_), 2), n(max(cm_), 2)
+    gh = [c[cc]["train_gpuh"]["mean"] for cc in COEFS]
+    k["v_gpuh_lo"], k["v_gpuh_hi"] = n(min(gh)), n(max(gh))
+    ap = [c[cc]["aps"]["mean"] for cc in COEFS]
+    k["v_aps_lo"], k["v_aps_hi"] = n(min(ap), 1), n(max(ap), 1)
+    k["v_c01_ratio"] = n(c["0"]["tok"]["mean"] / c["0.1"]["tok"]["mean"], 1)
+    k["v_c01_base_ratio"] = n(b["tok"] / c["0.1"]["tok"]["mean"], 1)
+    k["v_c01_efac"] = n(b["en"]["mwh"] / c["0.1"]["mwh"]["mean"], 1)
+    k["v_c10_efac"] = n(b["en"]["mwh"] / c["1.0"]["mwh"]["mean"], 1)
+    ut = [D["gcoef"][cc]["util"] for cc in COEFS]
+    k["v_util_lo"], k["v_util_hi"] = n(min(ut)), n(max(ut))
+    k["c01_acc1"], k["c01_aps1"] = n(c["0.1"]["acc"]["mean"], 1), n(c["0.1"]["aps"]["mean"], 1)
+    k["v_hw_share"] = n(b["en"]["aps"] / c["0.1"]["aps"]["mean"] * 100)
+    k["v_aps_x"] = n(c["0.1"]["aps"]["mean"] / b["en"]["aps"], 1)
+    k["v_kwh_base"], k["v_kwh_c01"], k["v_kwh_c10"] = n(b["en"]["mwh"]), n(c["0.1"]["mwh"]["mean"]), n(c["1.0"]["mwh"]["mean"])
+    k["v_gkwh_base"] = n(G["base"]["en"]["mwh"])
+    k["v_gkwh_c01"], k["v_gkwh_c04"] = n(G["coef"]["0.1"]["clean"]["mwh"]["mean"]), n(G["coef"]["0.4"]["clean"]["mwh"]["mean"])
+    save = b["en"]["mwh"] - c["0.1"]["mwh"]["mean"]
+    kwh01 = D["gcoef"]["0.1"]["kwh"]
+    answers = kwh01 * 1e6 / save
+    k["v_save"], k["v_kwh01"] = n(save), n(kwh01)
+    k["v_kwh01_n"] = str(c["0.1"]["n"])
+    k["v_payback"] = n(round(answers, -4))
+    k["v_payback_h"] = n(answers / (c["0.1"]["aps"]["mean"] * c["0.1"]["acc"]["mean"] / 100) / 3600)
+    k["v_cut_ck"] = n(100 / b["trunc"])
+    k["v_cut_gs"] = n(100 / gb["trunc"])
+
+    # --- compute totals: extra seeds and baselines
+    mt = D["moreTotals"]
+    k["mt_train_jobs"], k["mt_timeout"], k["mt_active"] = str(mt["n_train_jobs"]), str(mt["n_timeout"]), str(mt["n_active"])
+    k["mt_node_h"], k["mt_gpu_h"] = n(mt["train_node_h"], 1), n(mt["train_gpu_h"])
+    k["mt_eval_jobs"], k["mt_eval_gpu_h"] = str(mt["n_eval_jobs"]), n(mt["eval_gpu_h"], 1)
+    k["mt_smoke"], k["mt_smoke_h"] = str(mt["n_smoke"]), n(mt["smoke_node_h"], 1)
+    k["mt_probe"], k["mt_probe_h"] = str(mt["n_probe"]), n(mt["probe_node_h"], 1)
+    k["mt_runs"] = str(len(every) - len(D["sweep"]) - len(G["runs"]))
     gt = G["totals"]
     k["gs_train_gpu_h"], k["gs_train_node_h"] = n(gt["train_gpu_h"]), n(gt["train_node_h"], 1)
     k["gs_eval_gpu_h"] = n(gt["eval_gpu_h"], 1)
@@ -623,33 +976,62 @@ def tokens_for(D):
         notes.append("Training job(s) %s appear in the job list but in no training or GPU log; they are counted in the compute total."
                      % ", ".join(str(j) for j in gt["unattributed_train_jobs"]))
     k["gs_unattr"] = " ".join(notes)
-    k["all_train_gpu_h"] = n(t["train_gpu_h"] + gt["train_gpu_h"])
-    k["all_eval_gpu_h"] = n(t["eval_gpu_h"] + gt["eval_gpu_h"], 1)
-    k["all_runs"] = str(len(D["sweep"]) + len(G["runs"]))
+    k["all_train_gpu_h"] = n(t["train_gpu_h"] + gt["train_gpu_h"] + mt["train_gpu_h"])
+    k["all_node_h"] = n(t["train_node_h"] + gt["train_node_h"] + mt["train_node_h"])
+    k["all_eval_gpu_h"] = n(t["eval_gpu_h"] + gt["eval_gpu_h"] + mt["eval_gpu_h"], 1)
+    k["all_train_jobs"] = str(t["n_train_jobs"] + gt["n_train_jobs"] + mt["n_train_jobs"])
+    k["all_eval_jobs"] = str(t["n_eval_jobs"] + gt["n_eval_jobs"] + mt["n_eval_jobs"])
+    k["all_runs"] = str(rp["n_adapters"])
     cc_ = D["G"]["cmp"]["cricket"]
     for cc, tag in zip(COEFS, ["c0", "c01", "c04", "c10"]):
         k[f"ck_{tag}_gain"] = n(cc_[cc]["gain"], 2)
         k[f"ck_{tag}_efac"] = n(cc_[cc]["efac"], 1)
         k[f"ck_{tag}_tokred"] = n(cc_[cc]["tokred"])
     # --- GPU telemetry across all runs of both tasks
-    ck_runs, gs_runs = D["sweep"], G["runs"]
+    ck_runs = ck + gt_ + lg                 # all 22 cricket runs
+    gs_runs = ev + G["bl"]                  # all 13 GSM8K runs
     allr = ck_runs + gs_runs
     # --- one table with every run: data used, time, GPU utilisation, memory, power, energy, result
     def run_rows(runs, task, train_rows, eval_q):
         out = []
         for r in runs:
             g, o = r["gs"], r["sum"]["overall"]
+            coef_txt = {"fixed": r["c"], "gated": "0.4, gated", "lagr": "controller"}[r["kind"]]
             out.append(
                 "<tr><td>%s</td><td><code>%s</code></td><td class=num>%s</td><td class=num>%s</td><td class=num>%s</td>"
                 "<td class=num>3,840 / 30,720</td><td class=num>%s &times; 4</td><td class=num>%d</td><td class=num>%s</td>"
                 "<td class=num>%s</td><td class=num>%s</td><td class=num>%s</td><td class=num>%s</td><td class=num>%s</td>"
                 "<td class=num>%s</td><td class=num>%s</td><td class=num>%s%%</td><td class=num>%s</td></tr>"
-                % (task, r["run"], r["c"], r["seed"], train_rows, eval_q, len(r["jobs"]), n(g["minutes"]),
+                % (task, r["run"], coef_txt, r["seed"], train_rows, eval_q, len(r["jobs"]), n(g["minutes"]),
                    n(g["minutes"] * 16 / 60, 1), n(g["util"], 1), n(g["mem_loaded"] / 1024, 1), n(g["peak"] / 1024, 1),
                    n(g["power"]), n(g["power"] * 16 / 1000, 2), n(g["kwh"], 1), n(o["acc"], 2), n(o["tok"])))
         return out
     k["runs_table"] = chr(10).join(run_rows(ck_runs, "Cricket", "458,702", "600")
                                 + run_rows(gs_runs, "GSM8K", "7,473", "1,319"))
+    k["n_tel"], k["n_ck_tel"], k["n_gs_tel"] = str(len(allr)), str(len(ck_runs)), str(len(gs_runs))
+    ns = D["telsum"]["nostep"]
+    k["n_nostep"] = str(len(ns))
+    k["nostep_min_lo"], k["nostep_min_hi"] = str(min(x[2] for x in ns)), str(max(x[2] for x in ns))
+    k["nostep_kwh_lo"], k["nostep_kwh_hi"] = n(min(x[3] for x in ns), 1), n(max(x[3] for x in ns), 1)
+    k["nostep_kwh_sum"] = n(sum(x[3] for x in ns), 1)
+    k["n_two_jobs"] = str(sum(1 for r in allr if len(r["jobs"]) > 1))
+    k["n_resumed_all"] = str(sum(1 for r in allr if r["resumed"]))
+    for t_ in D["tset"]:
+        if t_["set"] in ("gated", "lagr"):
+            tag = ("ck" if t_["task"] == "cricket" else "gs") + "_" + t_["set"]
+            g = t_["g"]
+            k[f"xb_{tag}_n"] = str(t_["n"])
+            k[f"xb_{tag}_power"] = n(g["power"])
+            k[f"xb_{tag}_util"] = n(g["util"], 1)
+            k[f"xb_{tag}_mem"] = n(g["mem_loaded"] / 1024, 1)
+            k[f"xb_{tag}_kwh"] = n(g["kwh"], 1)
+            k[f"xb_{tag}_kwh_lo"], k[f"xb_{tag}_kwh_hi"] = n(g["kwh_min"], 1), n(g["kwh_max"], 1)
+            k[f"xb_{tag}_min"] = n(g["minutes"])
+            k[f"xb_{tag}_late"] = n(t_["phase"]["late"]["total"], 1)
+            k[f"xb_{tag}_late_gen"] = n(t_["phase"]["late"]["gen"], 1)
+            k[f"xb_{tag}_busy"] = n(t_["eng"]["late"]["busy"])
+    for cc, tag in zip(COEFS, ["c0", "c01", "c04", "c10"]):
+        k[f"g_{tag}_n"] = str(next(t_["n"] for t_ in D["tset"] if t_["task"] == "cricket" and t_["set"] == cc))
     k["rt_minutes"] = n(sum(r["gs"]["minutes"] for r in allr))
     k["rt_gpuh"] = n(sum(r["gs"]["minutes"] for r in allr) * 16 / 60)
 
@@ -779,7 +1161,7 @@ svg .whisk{stroke-width:2;fill:none}
 .stack i{display:block;height:100%;background:var(--col);width:0;box-shadow:inset -2px 0 0 var(--surface);transition:width .35s ease}
 ul.pleg{list-style:none;padding:0;margin:8px 0;display:flex;flex-wrap:wrap;gap:4px 18px;font-size:.88rem;max-width:none}
 ul.pleg li{margin:0} ul.pleg b{font-variant-numeric:tabular-nums;font-weight:600}
-.srow{display:grid;grid-template-columns:64px minmax(0,1fr);gap:2px 10px;align-items:center;margin:8px 0}
+.srow{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:2px 10px;align-items:center;margin:8px 0}
 .srow .sl{font-weight:600;font-size:.9rem} .srow .st2{grid-column:2;font-size:.84rem;color:var(--ink2)}
 .brow.wide{grid-template-columns:minmax(0,170px) minmax(0,1fr) minmax(0,150px)}
 .gtiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:12px 0}
@@ -809,6 +1191,7 @@ ol.flow li.on{border-color:var(--base);background:var(--surface2);transform:tran
 .cv-c0{--col:var(--c0)} .cv-c01{--col:var(--c01)} .cv-c04{--col:var(--c04)} .cv-c10{--col:var(--c10)}
 .xbar{transform-box:fill-box;transform-origin:0 100%;transition:transform .55s cubic-bezier(.2,.7,.2,1);fill:var(--col);cursor:pointer}
 .xbar.gsm{fill-opacity:.3;stroke:var(--col);stroke-width:2;vector-effect:non-scaling-stroke}
+.xbar.blb{stroke:var(--ink);stroke-width:1.6;stroke-dasharray:4 3;vector-effect:non-scaling-stroke}
 .xbar:focus{outline:none} .xbar:focus-visible{stroke:var(--ink);stroke-width:2.5;vector-effect:non-scaling-stroke}
 .xval{transition:transform .55s cubic-bezier(.2,.7,.2,1)}
 .xgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:10px 0}
@@ -818,8 +1201,17 @@ ol.flow li.on{border-color:var(--base);background:var(--surface2);transform:tran
 .xcell svg{display:block;width:100%;height:auto;margin:3px 0}
 .xcell .ln{fill:none;stroke:var(--col);stroke-width:1.4;vector-effect:non-scaling-stroke}
 .xcell .cu{stroke:var(--ink);stroke-width:1.5;vector-effect:non-scaling-stroke}
-.cv-t1{--col:var(--p3)} .cv-t2{--col:var(--p2)}
-.brow.t{grid-template-columns:62px minmax(0,1fr) 96px}
+.cv-t1{--col:var(--p3)} .cv-t2{--col:var(--p2)} .cv-t3{--col:var(--p5)}
+.cv-gated{--col:var(--p3)} .cv-lagr{--col:var(--tuned)} .cv-dbl{--col:var(--c04)} .cv-oth{--col:var(--p5)}
+svg .adjl{stroke:var(--col);stroke-width:1.4;stroke-dasharray:3 3;fill:none}
+svg .adjm{fill:var(--surface);stroke:var(--col);stroke-width:2}
+ol.flow.rep{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+ol.flow.rep code{display:block;margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.8rem;padding:4px 6px}
+.rprow{display:grid;grid-template-columns:minmax(0,150px) minmax(0,1fr);gap:2px 12px;align-items:center;margin:10px 0}
+.rprow .nm{font-weight:600;font-size:.88rem;overflow-wrap:anywhere} .rprow .tx{grid-column:2;font-size:.84rem;color:var(--ink2)}
+tr.mean td{font-weight:600;background:var(--surface2)} tr.grp td{font-weight:600;color:var(--ink2);background:var(--surface2);text-align:left}
+@media (max-width:600px){ .rprow{grid-template-columns:minmax(0,1fr)} .rprow .tx{grid-column:1} }
+.brow.t{grid-template-columns:104px minmax(0,1fr) 104px}
 .cv-base{--col:var(--base)} .cv-orig{--col:var(--c04)} .cv-tuned{--col:var(--tuned)}
 .fillc{fill:var(--col)} .strokec{stroke:var(--col)}
 #tip{position:fixed;z-index:10;pointer-events:none;background:var(--ink);color:var(--surface);
@@ -836,7 +1228,8 @@ td.l,th.l{text-align:left}
 td.wrap{white-space:normal;min-width:150px}
 thead th{background:var(--surface2);color:var(--ink2);font-weight:600;position:sticky;top:0}
 tbody tr:last-child td{border-bottom:0}
-th button{background:none;border:0;padding:0;font:inherit;font-weight:600;color:inherit;cursor:pointer;white-space:nowrap}
+th button{background:none;border:0;padding:0;font:inherit;font-weight:600;color:inherit;cursor:pointer;white-space:normal;text-align:inherit}
+thead th{white-space:normal;vertical-align:bottom;min-width:56px}
 th button .ar{display:inline-block;width:1em;color:var(--muted)}
 .chip{display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--col);margin-right:6px;vertical-align:baseline}
 .flag{background:var(--warn-bg);border:1px solid var(--warn-border);border-radius:6px;padding:1px 6px;font-size:.78rem;white-space:nowrap}
@@ -865,6 +1258,7 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   section{padding:14px} h1{font-size:1.4rem}
   .arch .m{grid-template-columns:minmax(0,1fr)}
   .brow.wide{grid-template-columns:minmax(0,1fr) auto} .brow.wide .trk{grid-column:1/-1;order:3}
+  .srow{grid-template-columns:minmax(0,1fr)} .srow .st2{grid-column:1}
   .tile .v{font-size:1.4rem}
 }
 @media (prefers-reduced-motion: reduce){
@@ -878,21 +1272,24 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   <h1>Reinforcement learning with a length term: accuracy, answer length and energy</h1>
   <p class="lede">GRPO runs with <code>nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16</code>, varying how strongly the reward penalises
   long answers (the length coefficient c), 60 training steps per run. Main task: T20 cricket rate and milestone questions with exact numeric answers,
-  twelve runs (c = 0, 0.1, 0.4 and 1.0, three seeds each), evaluated on 600 held-out questions with four sampled answers each (2,400 answers per evaluation).
-  Second task: GSM8K, six runs (c = 0, 0.1 and 0.4, two seeds each), evaluated on all 1,319 test problems with four sampled answers each (5,276 answers per evaluation).</p>
+  @@n_ck@@ fixed-coefficient runs (c = 0 and 1.0 with three seeds, c = 0.1 and 0.4 with five), evaluated on 600 held-out questions with four sampled answers each (2,400 answers per evaluation).
+  Second task: GSM8K, @@gs_n_ev@@ runs (c = 0, 0.1 and 0.4, three seeds each), evaluated on all 1,319 test problems with four sampled answers each (5,276 answers per evaluation).
+  Two adaptive baselines, an accuracy-gated length term and a target-length controller, were run in the same set-up: six runs on cricket and four on GSM8K.</p>
   <div class="tiles" id="tiles">
     <div class="tile" style="border-top-color:var(--base)"><div class="k">Base model, no training</div>
       <div class="v">@@base_acc@@%</div><div class="d">about @@base_tok@@ output tokens per answer; @@base_trunc@@% of answers cut off (mean of two evaluations)</div></div>
     <div class="tile" style="border-top-color:var(--c0)"><div class="k">Best accuracy: c = 0</div>
       <div class="v">@@c0_acc@@%</div><div class="d">@@c0_tok@@ tokens; seeds @@c0_acc_lo@@&ndash;@@c0_acc_hi@@%</div></div>
     <div class="tile" style="border-top-color:var(--c01)"><div class="k">Best trade-off: c = 0.1</div>
-      <div class="v">@@c01_acc@@%</div><div class="d">@@c01_tok@@ tokens; seeds @@c01_acc_lo@@&ndash;@@c01_acc_hi@@%</div></div>
+      <div class="v">@@c01_acc@@%</div><div class="d">@@c01_tok@@ tokens; @@c01_n@@ seeds, @@c01_acc_lo@@&ndash;@@c01_acc_hi@@%</div></div>
     <div class="tile" style="border-top-color:var(--c10)"><div class="k">Fewest tokens: c = 1.0</div>
       <div class="v">@@c10_tok@@ tokens</div><div class="d">@@c10_acc@@% accuracy; seeds @@c10_acc_lo@@&ndash;@@c10_acc_hi@@%</div></div>
-    <div class="tile" style="border-top-color:var(--p2)"><div class="k">Second task: GSM8K</div>
-      <div class="v">@@gs_base_acc@@ &rarr; @@gs_c01_acc@@%</div><div class="d">best mean (c = 0.1), @@gs_base_tok@@ &rarr; @@gs_c01_tok@@ tokens; all six runs @@gs_acc_lo@@&ndash;@@gs_acc_hi@@%; two seeds per setting</div></div>
+    <div class="tile" style="border-top-color:var(--p2)"><div class="k">Second task: GSM8K, c = 0</div>
+      <div class="v">@@gs_base_acc@@ &rarr; @@gs_c0_acc@@%</div><div class="d">three seeds, @@gs_base_tok@@ &rarr; @@gs_c0_tok@@ tokens. With a length term, four of six runs score @@gs_len_clean_lo@@&ndash;@@gs_len_clean_hi@@%; the other two repeat their answer and score @@rp_q01_acc@@% and @@rp_q04_acc@@% in the harness</div></div>
+    <div class="tile" style="border-top-color:var(--c04)"><div class="k">Answer repetition</div>
+      <div class="v">@@n_affected@@ of @@n_adapters@@ adapters</div><div class="d">all four trained with a length term; they repeat the final answer, and the harness scores the merged number as wrong</div></div>
     <div class="tile"><div class="k">Compute used</div>
-      <div class="v">@@all_train_gpu_h@@ GPU-h</div><div class="d">training, @@all_runs@@ runs: cricket @@train_gpu_h@@ (12 runs, @@n_train_jobs@@ jobs), GSM8K @@gs_train_gpu_h@@ (6 runs, @@gs_n_train_jobs@@ jobs); evaluation @@all_eval_gpu_h@@ GPU-hours</div></div>
+      <div class="v">@@all_train_gpu_h@@ GPU-h</div><div class="d">training: cricket sweep @@train_gpu_h@@, GSM8K @@gs_train_gpu_h@@, extra seeds and baselines @@mt_gpu_h@@; evaluation @@all_eval_gpu_h@@ GPU-hours</div></div>
   </div>
 </header>
 
@@ -929,8 +1326,8 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
         <li>Vera Rubin cluster: each node has 4 NVIDIA Vera Rubin GPUs with 286,524 MiB (279.8 GiB) of memory each, and Arm (aarch64) CPUs with 352 cores per node. Jobs are scheduled with Slurm and use whole nodes.</li>
         <li><strong>Per training run: 4 nodes, 16 GPUs</strong>, 1,408 CPU cores and 4,477 GiB (about 4.4 TiB) of GPU memory in total. The busiest GPU used about 152 GiB, 54% of its memory.</li>
         <li><strong>Per evaluation: 1 node</strong>, with one GPU (279.8 GiB) serving the model and its adapter.</li>
-        <li>Runs in this report: 12 cricket and 6 GSM8K training runs of 60 steps each, 28 training jobs and 19 evaluation jobs.</li>
-        <li>Total: about 443 GPU-hours of training (111 node-hours), about 237 kWh of GPU energy for training, and under 3 GPU-hours of evaluation.</li>
+        <li>Runs in this report: @@n_adapters@@ evaluated training runs of 60 steps each (@@n_ck@@ fixed-coefficient and 6 baseline runs on cricket; @@gs_n_ev@@ fixed-coefficient runs and 4 baseline runs on GSM8K); @@all_train_jobs@@ training jobs and @@all_eval_jobs@@ evaluation jobs.</li>
+        <li>Total so far: about @@all_train_gpu_h@@ GPU-hours of training (@@all_node_h@@ node-hours) and about @@all_eval_gpu_h@@ GPU-hours of evaluation. GPU energy for training, from the GPU logs of all @@n_tel@@ runs: about @@x_all_kwh@@ kWh.</li>
       </ul>
     </div>
   </div>
@@ -952,7 +1349,7 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
       <ul>
         <li>GSM8K from the original release: 7,473 training problems, 1,319 test problems.</li>
         <li>The system prompt asks for step-by-step work and then a plain number. The answer must be given as "Final answer: &lt;number&gt;" and is checked exactly.</li>
-        <li>Training identical to the cricket sweep (60 steps, 64 questions &times; 8 answers, 4 nodes), with c = 0, 0.1 and 0.4 and two seeds each.</li>
+        <li>Training identical to the cricket sweep (60 steps, 64 questions &times; 8 answers, 4 nodes), with c = 0, 0.1 and 0.4 and three seeds each.</li>
         <li>Evaluation on all 1,319 test problems &times; 4 sampled answers = 5,276 answers; otherwise the same harness and settings.</li>
       </ul>
     </div>
@@ -986,7 +1383,7 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
 
 <section aria-labelledby="h-allruns">
   <h2 id="h-allruns">All training runs: data, time and GPU resources</h2>
-  <p style="max-width:90ch">One row per training run. Every run used 4 nodes (16 GPUs) and 60 training steps of 64 questions &times; 8 sampled answers, so each run drew 3,840 questions from its training set and generated 30,720 answers. GPU figures are averages over all 16 GPUs and all logged minutes of the run's training jobs (sampled every 15 s); memory is the average per GPU once the model is loaded; accuracy and tokens are from the held-out evaluation of the run's final adapter.</p>
+  <p style="max-width:90ch">One row per training run. Every run used 4 nodes (16 GPUs) and 60 training steps of 64 questions &times; 8 sampled answers, so each run drew 3,840 questions from its training set and generated 30,720 answers. GPU figures are averages over all 16 GPUs and all logged minutes of the run's training jobs (sampled every 15 s); memory is the average per GPU once the model is loaded; accuracy and tokens are from the held-out evaluation of the run's final adapter. Job time is the number of minutes in the GPU log of the run's training jobs, and GPU-hours are that time &times; 16.</p>
   <div class="tablewrap"><table id="tb-allruns">
     <thead><tr><th>Dataset</th><th>Run</th><th class=num>Length coefficient</th><th class=num>Seed</th><th class=num>Training rows available</th>
       <th class=num>Questions / answers used</th><th class=num>Evaluation questions &times; answers</th><th class=num>Training jobs</th><th class=num>Job time (min)</th>
@@ -995,7 +1392,10 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
     <tbody>
 @@runs_table@@
     </tbody></table></div>
-  <p class="note" style="max-width:90ch">Totals for the 18 runs: @@rt_minutes@@ job minutes, about @@rt_gpuh@@ GPU-hours (job minutes &times; 16 GPUs), and about @@x_all_kwh@@ kWh of GPU energy. Each GPU has 279.8 GiB of memory. Runs with two training jobs hit the 90-minute limit and were resumed from a checkpoint. The base model, with no training, scores 86.4% with about 1,585 tokens on cricket and 91.91% with 776 tokens on GSM8K.</p>
+  <p class="note" style="max-width:90ch">Totals for all @@n_tel@@ runs: @@rt_minutes@@ job minutes, about @@rt_gpuh@@ GPU-hours (job minutes &times; 16 GPUs), and about @@x_all_kwh@@ kWh of GPU energy (cricket, @@n_ck_tel@@ runs: @@x_ck_kwh@@ kWh; GSM8K, @@n_gs_tel@@ runs: @@x_gs_kwh@@ kWh). Each GPU has 279.8 GiB of memory.
+  @@n_two_jobs@@ runs have two training jobs: @@n_resumed_all@@ hit the 90-minute limit and were resumed from a checkpoint, and @@n_nostep@@ have a spare resume job that found nothing left to do and logged no training steps (@@nostep_min_lo@@&ndash;@@nostep_min_hi@@ minutes, @@nostep_kwh_lo@@&ndash;@@nostep_kwh_hi@@ kWh each); the minutes and energy of both kinds are counted in the run. The base model, with no training, scores @@base_acc@@% with about @@base_tok@@ tokens on cricket and @@gs_base_acc@@% with @@gs_base_tok@@ tokens on GSM8K.
+  Accuracy is the harness score; four runs (<code>sweep-c0.4-s2</code>, <code>gated-c0.4-s3</code>, <code>gsm8k-c0.1-s3</code>, <code>gsm8k-c0.4-s3</code>) lose answers to answer repetition, described in its own section.
+  In the coefficient column, "0.4, gated" is the accuracy-gated baseline and "controller" the target-length baseline.</p>
 </section>
 
 <section aria-labelledby="h-sys">
@@ -1022,7 +1422,8 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
 <section aria-labelledby="h-scatter">
   <h2 id="h-scatter">Accuracy versus answer length</h2>
   <p class="sub">Each point is one evaluation of 2,400 answers. Further left is shorter; higher is more accurate.
-  Select a legend entry to hide or show it. Hover or focus a point for details.</p>
+  Select a legend entry to hide or show it. Hover or focus a point for details. For <code>sweep-c0.4-s2</code>, which repeats its answer, a hollow marker joined by a dashed line
+  shows the estimate if doubled answers were counted as correct; the filled marker is the harness score.</p>
   <div class="controls">
     <label><input type="checkbox" id="sc-means"> Show per-coefficient means with min&ndash;max whiskers</label>
   </div>
@@ -1036,7 +1437,7 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
 
 <section aria-labelledby="h-type">
   <h2 id="h-type">Per question type</h2>
-  <p class="sub">Held-out accuracy of each run by coefficient. Within each coefficient the three dots are seeds 1, 2, 3 from left to right;
+  <p class="sub">Held-out accuracy of each run by coefficient. Within each coefficient the dots are the seeds in order from left to right (three seeds at c = 0 and 1.0, five at c = 0.1 and 0.4);
   the short bar is their mean. The dashed line is the base model (mean of two evaluations).</p>
   <div class="controls">
     <label for="ty-sel">Question type</label>
@@ -1054,7 +1455,7 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
 
 <section aria-labelledby="h-train">
   <h2 id="h-train">Training curves</h2>
-  <p class="sub">One line per run, 60 steps each; colour is the coefficient. Hover over the plot for run, step and value.</p>
+  <p class="sub">One line per cricket run, 60 steps each; colour is the setting (fixed coefficient, accuracy-gated, or target-length controller). Hover over the plot for run, step and value.</p>
   <div class="controls">
     <label for="train-sel">Metric</label>
     <select id="train-sel">
@@ -1062,7 +1463,7 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
       <option value="2">Mean answer length (tokens)</option>
       <option value="3">Step time (seconds)</option>
     </select>
-    <span id="train-checks" role="group" aria-label="Coefficients shown" style="display:inline-flex;flex-wrap:wrap;gap:6px 14px"></span>
+    <span id="train-checks" role="group" aria-label="Settings shown" style="display:inline-flex;flex-wrap:wrap;gap:6px 14px"></span>
   </div>
   <div class="chart" id="ch-train"></div>
   <p class="note" id="train-note"></p>
@@ -1071,7 +1472,7 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   c = 1.0: @@c10_step_first@@ &rarr; @@c10_step_last@@ s.
   Mean training GPU-hours per run from Slurm elapsed time (16 GPUs; includes start-up, and for resumed runs the steps repeated after the checkpoint):
   c = 0: @@c0_gpuh@@; c = 0.1: @@c01_gpuh@@; c = 0.4: @@c04_gpuh@@; c = 1.0: @@c10_gpuh@@.
-  @@n_resumed@@ of the 12 runs hit the job time limit and were resumed from a checkpoint; for those, each step shows the value from the later log.</p>
+  The chart includes the extra seeds (4 and 5) at c = 0.1 and 0.4. @@n_resumed@@ of the 12 original runs hit the job time limit and were resumed from a checkpoint; for those, each step shows the value from the later log.</p>
 </section>
 
 
@@ -1080,7 +1481,7 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   <p class="sub">Seconds per phase of each training step, from the training log. Choose a run, then play or drag the slider: the bar shows the selected step,
   drawn to the same scale as the slowest step of that run, so it shrinks as the step gets faster.</p>
   <div class="controls">
-    <label for="ph-run">Run (cricket or GSM8K)</label><select id="ph-run"></select>
+    <label for="ph-run">Run (all @@n_tel@@ runs)</label><select id="ph-run"></select>
   </div>
   <div class="player">
     <button type="button" id="ph-play" aria-pressed="false">Play</button>
@@ -1091,7 +1492,7 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   <ul class="pleg" id="ph-leg"></ul>
   <p class="note" id="ph-info" aria-live="off"></p>
   <div class="chart" id="ch-phase"></div>
-  <h3>Share of step time by coefficient (cricket)</h3>
+  <h3>Share of step time by setting (all @@n_tel@@ runs)</h3>
   <div class="controls">
     <div class="seg" id="ph-seg" role="group" aria-label="Steps averaged">
       <button type="button" data-r="all" aria-pressed="true">Steps 2&ndash;60</button>
@@ -1100,7 +1501,7 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
     </div>
   </div>
   <div id="ph-sum"></div>
-  <p style="max-width:90ch"><strong>What the data shows.</strong> In steps 2&ndash;10 generation takes @@gen_early_lo@@&ndash;@@gen_early_hi@@ s per step at every coefficient.
+  <p style="max-width:90ch"><strong>What the data shows</strong> (cricket runs with a fixed coefficient; the bars above also show the baselines and GSM8K). In steps 2&ndash;10 generation takes @@gen_early_lo@@&ndash;@@gen_early_hi@@ s per step at every coefficient.
   By steps 51&ndash;60 it is @@ph_c0_late_gen@@ s at c = 0, @@ph_c01_late_gen@@ s at c = 0.1, @@ph_c04_late_gen@@ s at c = 0.4 and @@ph_c10_late_gen@@ s at c = 1.0.
   Log-probabilities and the gradient update also get shorter with the answers. The refit does not: it stays between @@refit_lo@@ and @@refit_hi@@ s in every coefficient and period
   (the weight transfer itself is about @@transfer@@ s of that). So in the last ten steps at c = 1.0 the refit (@@ph_c10_late_refit@@ s, @@ph_c10_late_refitp@@% of the step) takes longer than
@@ -1109,7 +1510,7 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   @@ph_c10_all_genp@@% / @@ph_c10_all_refitp@@% / @@ph_c10_all_trainp@@% of a @@ph_c10_all_total@@ s step at c = 1.0.</p>
   <p class="note">Groups: generation = <code>generation</code>; refit = <code>prepare_for_generation_total</code>; log-probabilities = <code>logprob_inference_prep</code> + <code>policy_and_reference_logprobs</code>;
   policy training = <code>training_prep</code> + <code>policy_training</code>; checkpointing and other = <code>checkpointing</code> (logged every 5 steps, about @@ckpt_s@@ s when written) + step time not covered by a logged phase.
-  The first step after a start or a resume is slower because of warm-up (mean @@warm_first@@ s against @@warm_next@@ s for the step after it, over @@warm_n@@ job starts).
+  The first step after a start or a resume is slower because of warm-up (mean @@warm_first@@ s against @@warm_next@@ s for the step after it, over the @@warm_n@@ jobs of all @@n_tel@@ runs that logged steps).
   Step 1 is left out of the averages; the first step after a resume is not.</p>
 </section>
 
@@ -1117,6 +1518,8 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   <h2 id="h-eng">vLLM engines: busy versus idle</h2>
   <p class="sub">During the generation phase of each step, the training log records how long the 16 vLLM engines were busy and idle on average, and the largest number of requests in flight on one engine.</p>
   <div class="controls">
+    <label for="eng-task">Task</label>
+    <select id="eng-task"><option value="c">Cricket (@@n_ck_tel@@ runs)</option><option value="g">GSM8K (@@n_gs_tel@@ runs)</option></select>
     <label for="eng-sel">Metric</label>
     <select id="eng-sel">
       <option value="busy">Busy share of the generation phase (%)</option>
@@ -1124,11 +1527,11 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
       <option value="idle">Mean idle time per engine (seconds)</option>
       <option value="inflight">Largest number of requests in flight on one engine</option>
     </select>
-    <span id="eng-checks" role="group" aria-label="Coefficients shown" style="display:inline-flex;flex-wrap:wrap;gap:6px 14px"></span>
+    <span id="eng-checks" role="group" aria-label="Settings shown" style="display:inline-flex;flex-wrap:wrap;gap:6px 14px"></span>
   </div>
   <div class="chart" id="ch-eng"></div>
   <p class="note" id="eng-note"></p>
-  <p style="max-width:90ch"><strong>What the data shows.</strong> Busy share = active / (active + idle). In steps 2&ndash;10 the engines are busy
+  <p style="max-width:90ch"><strong>What the data shows</strong> (cricket runs with a fixed coefficient; choose the task and tick the settings to see the others). Busy share = active / (active + idle). In steps 2&ndash;10 the engines are busy
   @@eng_c0_early_busy@@% (c = 0), @@eng_c01_early_busy@@% (c = 0.1), @@eng_c04_early_busy@@% (c = 0.4) and @@eng_c10_early_busy@@% (c = 1.0) of the generation phase.
   In steps 51&ndash;60 that is @@eng_c0_late_busy@@%, @@eng_c01_late_busy@@%, @@eng_c04_late_busy@@% and @@eng_c10_late_busy@@%.
   At c = 1.0 the engines are then active for @@eng_c10_late_active@@ s and idle for @@eng_c10_late_idle@@ s per step. So as answers shorten, a growing part of the remaining generation phase is
@@ -1140,18 +1543,20 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   <h2 id="h-health">Training health</h2>
   <p class="sub">Loss and generation KL error per step. The KL error is the mismatch between the log-probabilities of the vLLM sampler and of the trainer, a check that the weights pushed to vLLM match the trainer's.</p>
   <div class="controls">
+    <label for="health-task">Task</label>
+    <select id="health-task"><option value="c">Cricket (@@n_ck_tel@@ runs)</option><option value="g">GSM8K (@@n_gs_tel@@ runs)</option></select>
     <label for="health-sel">Metric</label>
     <select id="health-sel">
       <option value="kl">Generation KL error</option>
       <option value="loss">Loss</option>
     </select>
-    <span id="health-checks" role="group" aria-label="Coefficients shown" style="display:inline-flex;flex-wrap:wrap;gap:6px 14px"></span>
+    <span id="health-checks" role="group" aria-label="Settings shown" style="display:inline-flex;flex-wrap:wrap;gap:6px 14px"></span>
   </div>
   <div class="chart" id="ch-health"></div>
   <p class="note" id="health-note"></p>
-  <p style="max-width:90ch"><strong>What the data shows.</strong> The generation KL error stayed between @@kl_min@@ and @@kl_max@@ over all 720 steps (median per coefficient @@kl_med_lo@@&ndash;@@kl_med_hi@@),
+  <p style="max-width:90ch"><strong>What the data shows.</strong> The generation KL error stayed between @@kl_min@@ and @@kl_max@@ over all @@kl_steps@@ steps of the @@n_tel@@ runs (median per setting @@kl_med_lo@@&ndash;@@kl_med_hi@@),
   including the steps after a resume. The highest values late in training are in <code>@@klr_run@@</code>: its mean over steps 51&ndash;60 is @@klr_last@@,
-  against @@klr_first@@ over its first ten steps and @@klr_olo@@&ndash;@@klr_ohi@@ over steps 51&ndash;60 in the other eleven runs. The median loss is @@loss_c0_med@@ at c = 0, @@loss_c01_med@@ at c = 0.1, @@loss_c04_med@@ at c = 0.4 and @@loss_c10_med@@ at c = 1.0, with single-step maxima of
+  against @@klr_first@@ over its first ten steps and @@klr_olo@@&ndash;@@klr_ohi@@ over steps 51&ndash;60 in the other @@klr_n_others@@ runs. For the fixed-coefficient cricket runs the median loss is @@loss_c0_med@@ at c = 0, @@loss_c01_med@@ at c = 0.1, @@loss_c04_med@@ at c = 0.4 and @@loss_c10_med@@ at c = 1.0, with single-step maxima of
   @@loss_c0_max@@, @@loss_c01_max@@, @@loss_c04_max@@ and @@loss_c10_max@@. The loss scale differs by orders of magnitude between c = 0 and the runs with a length term; the log does not explain why,
   so the loss is shown as a per-run signal and not for comparison across coefficients.</p>
 </section>
@@ -1162,7 +1567,7 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   A resumed run has two jobs that ran hours apart; they are drawn one after the other against minutes of job time.</p>
   <div class="gtiles" id="gp-tiles"></div>
   <div class="controls">
-    <label for="gp-run">Run (cricket or GSM8K)</label><select id="gp-run"></select>
+    <label for="gp-run">Run (all @@n_tel@@ runs)</label><select id="gp-run"></select>
     <label for="gp-met">Metric</label>
     <select id="gp-met">
       <option value="util">Utilisation, mean of 16 GPUs (%)</option>
@@ -1194,13 +1599,15 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   <p class="note">These are means over 16 GPUs and over a minute. Generation and training alternate within a minute and across GPUs, so the figures do not show how busy a single GPU is inside one phase.
   Energy includes job start-up and, for resumed runs, the second start-up and the steps repeated after the checkpoint.
   In the replay, the training step shown for a minute is an estimate: the logged step times are laid end to end from an estimated start of training about 9&ndash;10 minutes into the job, so it can be off by about a minute.
-  <code>sweep-c0.1-s3</code> has a short second job that logged no training steps; its GPU minutes are counted in the energy.</p>
+  @@n_nostep@@ runs have a short second job that logged no training steps: a spare resume job that started, found the run finished and stopped after @@nostep_min_lo@@&ndash;@@nostep_min_hi@@ minutes. Its GPU minutes are counted in the run's job time and energy (@@nostep_kwh_sum@@ kWh over all such jobs).
+  The tiles show the mean per setting over all @@n_tel@@ runs.</p>
 </section>
 
 
 <section aria-labelledby="h-xgpu">
   <h2 id="h-xgpu">GPU power, utilisation and memory across runs</h2>
-  <p class="sub">The same per-minute GPU data as above, compared across all 12 cricket runs and the 6 GSM8K runs. Colour is the coefficient; filled bars are cricket, outlined bars are GSM8K.
+  <p class="sub">The same per-minute GPU data as above, compared across all @@n_tel@@ runs: @@n_ck_tel@@ on cricket and @@n_gs_tel@@ on GSM8K. Colour is the setting: one colour per fixed coefficient, plus one for the accuracy-gated baseline and one for the target-length controller.
+  Filled bars are cricket, outlined bars are GSM8K, and the two adaptive baselines also carry a dashed outline.
   "Once loaded" means the minutes in which the mean memory in use per GPU is at least 10,000 MiB, which leaves out job start-up and shut-down.</p>
   <h3>Per-run comparison</h3>
   <div class="controls">
@@ -1222,7 +1629,7 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   <h3>All runs of one task over job time</h3>
   <div class="controls">
     <label for="xo-task">Task</label>
-    <select id="xo-task"><option value="c">Cricket (12 runs)</option><option value="g">GSM8K (6 runs)</option></select>
+    <select id="xo-task"><option value="c">Cricket (@@n_ck_tel@@ runs)</option><option value="g">GSM8K (@@n_gs_tel@@ runs)</option></select>
     <label for="xo-met">Metric</label>
     <select id="xo-met">
       <option value="power">Power per GPU, mean of 16 (W)</option>
@@ -1230,7 +1637,7 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
       <option value="mem">Memory in use per GPU, mean of 16 (GiB)</option>
       <option value="peak">Highest single-GPU memory (GiB)</option>
     </select>
-    <span id="xo-checks" role="group" aria-label="Coefficients shown" style="display:inline-flex;flex-wrap:wrap;gap:6px 14px"></span>
+    <span id="xo-checks" role="group" aria-label="Settings shown" style="display:inline-flex;flex-wrap:wrap;gap:6px 14px"></span>
     <label><input type="checkbox" id="xo-smooth"> Smooth (moving average over 5 minutes)</label>
   </div>
   <div class="chart" id="ch-xover"></div>
@@ -1245,28 +1652,35 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   <div class="xgrid" id="xs-grid"></div>
   <p class="note" id="xs-note"></p>
   <p style="max-width:90ch"><strong>What the data shows.</strong>
-  <strong>Power.</strong> Mean power per GPU is nearly the same in every run: @@x_ck_pw_lo@@&ndash;@@x_ck_pw_hi@@ W in the cricket runs and @@x_gs_pw_lo@@&ndash;@@x_gs_pw_hi@@ W in the GSM8K runs
-  (@@x_all_kw_lo@@&ndash;@@x_all_kw_hi@@ kW for the 16 GPUs). By coefficient the cricket means are @@g_c0_power@@, @@g_c01_power@@, @@g_c04_power@@ and @@g_c10_power@@ W (c = 0, 0.1, 0.4, 1.0)
+  <strong>Power.</strong> Mean power per GPU is nearly the same in every run: @@x_ck_pw_lo@@&ndash;@@x_ck_pw_hi@@ W in the @@n_ck_tel@@ cricket runs and @@x_gs_pw_lo@@&ndash;@@x_gs_pw_hi@@ W in the @@n_gs_tel@@ GSM8K runs
+  (@@x_all_kw_lo@@&ndash;@@x_all_kw_hi@@ kW for the 16 GPUs). By fixed coefficient the cricket means are @@g_c0_power@@, @@g_c01_power@@, @@g_c04_power@@ and @@g_c10_power@@ W (c = 0, 0.1, 0.4, 1.0)
   and the GSM8K means @@xg_c0_power@@, @@xg_c01_power@@ and @@xg_c04_power@@ W (c = 0, 0.1, 0.4). Before anything is loaded the GPUs already draw about @@empty_power@@ W (cricket jobs) and @@x_gs_empty@@ W (GSM8K jobs),
   which is about @@x_idle_share@@% of the mean power over a run.
   <strong>Energy.</strong> Because power barely moves, energy follows run time. The most energy was used by <code>@@x_ehi_run@@</code> (@@x_ehi_kwh@@ kWh, @@x_ehi_min@@ job minutes at @@x_ehi_pw@@ W per GPU)
   and the least by <code>@@x_elo_run@@</code> (@@x_elo_kwh@@ kWh, @@x_elo_min@@ minutes at @@x_elo_pw@@ W): @@x_e_ratio@@&times; the energy from @@x_min_ratio@@&times; the minutes and @@x_pw_ratio@@&times; the power.
-  The longest runs are the c = 0 and c = 0.1 runs that hit the time limit and needed a second job. Mean energy per GSM8K run is @@xg_c0_kwh@@, @@xg_c01_kwh@@ and @@xg_c04_kwh@@ kWh (c = 0, 0.1, 0.4)
-  against @@g_c0_kwh@@, @@g_c01_kwh@@ and @@g_c04_kwh@@ kWh for cricket. All 18 runs together used about @@x_all_kwh@@ kWh of GPU energy (cricket @@x_ck_kwh@@, GSM8K @@x_gs_kwh@@).
+  The longest runs are those that hit the time limit and needed a second job. Mean energy per run with a fixed coefficient is @@g_c0_kwh@@, @@g_c01_kwh@@, @@g_c04_kwh@@ and @@g_c10_kwh@@ kWh on cricket (c = 0, 0.1, 0.4, 1.0)
+  and @@xg_c0_kwh@@, @@xg_c01_kwh@@ and @@xg_c04_kwh@@ kWh on GSM8K (c = 0, 0.1, 0.4). All @@n_tel@@ runs together used about @@x_all_kwh@@ kWh of GPU energy (cricket @@x_ck_kwh@@, GSM8K @@x_gs_kwh@@).
   <strong>Utilisation.</strong> Mean utilisation over all job minutes is @@x_ck_ut_lo@@&ndash;@@x_ck_ut_hi@@% in the cricket runs and @@x_gs_ut_lo@@&ndash;@@x_gs_ut_hi@@% in the GSM8K runs
-  (@@x_ck_utl_lo@@&ndash;@@x_ck_utl_hi@@% and @@x_gs_utl_lo@@&ndash;@@x_gs_utl_hi@@% once loaded). By coefficient the means are @@g_c0_util@@, @@g_c01_util@@, @@g_c04_util@@ and @@g_c10_util@@% for cricket and @@xg_c0_util@@, @@xg_c01_util@@ and @@xg_c04_util@@% for GSM8K, with no consistent trend.
-  <strong>Memory.</strong> Mean memory in use per GPU once loaded is lowest at the largest coefficient of each task: @@g_c0_mem_gib@@, @@g_c01_mem_gib@@, @@g_c04_mem_gib@@ and @@g_c10_mem_gib@@ GiB for cricket
-  (c = 0, 0.1, 0.4, 1.0) and @@xg_c0_mem@@, @@xg_c01_mem@@ and @@xg_c04_mem@@ GiB for GSM8K (c = 0, 0.1, 0.4). The peak on a single GPU is the same in all 18 runs, @@x_all_pk_lo@@&ndash;@@x_all_pk_hi@@ GiB, that is
+  (@@x_ck_utl_lo@@&ndash;@@x_ck_utl_hi@@% and @@x_gs_utl_lo@@&ndash;@@x_gs_utl_hi@@% once loaded). By fixed coefficient the means are @@g_c0_util@@, @@g_c01_util@@, @@g_c04_util@@ and @@g_c10_util@@% for cricket and @@xg_c0_util@@, @@xg_c01_util@@ and @@xg_c04_util@@% for GSM8K, with no consistent trend.
+  <strong>Memory.</strong> Among the fixed coefficients, mean memory in use per GPU once loaded is lowest at the largest coefficient of each task: @@g_c0_mem_gib@@, @@g_c01_mem_gib@@, @@g_c04_mem_gib@@ and @@g_c10_mem_gib@@ GiB for cricket
+  (c = 0, 0.1, 0.4, 1.0) and @@xg_c0_mem@@, @@xg_c01_mem@@ and @@xg_c04_mem@@ GiB for GSM8K (c = 0, 0.1, 0.4). The peak on a single GPU is the same in all @@n_tel@@ runs, @@x_all_pk_lo@@&ndash;@@x_all_pk_hi@@ GiB, that is
   @@x_all_pkp_lo@@&ndash;@@x_all_pkp_hi@@% of the @@cap_gib@@ GiB of a GPU.
   <strong>GSM8K against cricket.</strong> The GSM8K runs draw less power per GPU (mean @@x_gs_pw_mean@@ W against @@x_ck_pw_mean@@ W) and show lower utilisation (mean @@x_gs_ut_mean@@% against @@x_ck_ut_mean@@%);
   memory in use and peak memory are about the same. The data do not say why power and utilisation are lower on GSM8K.</p>
-  <p class="note">Utilisation and power are means over 16 GPUs and over whole minutes, including start-up, so they understate how busy a GPU is inside a generation or training phase. Energy is the sum over job minutes of mean power per GPU &times; 16 / 60.
-  GSM8K has two seeds per coefficient, cricket three.</p>
+  <p style="max-width:90ch"><strong>The adaptive baselines.</strong> On cricket the accuracy-gated runs used @@xb_ck_gated_kwh@@ kWh per run (@@xb_ck_gated_kwh_lo@@&ndash;@@xb_ck_gated_kwh_hi@@) over @@xb_ck_gated_min@@ job minutes and the target-length runs @@xb_ck_lagr_kwh@@ kWh (@@xb_ck_lagr_kwh_lo@@&ndash;@@xb_ck_lagr_kwh_hi@@) over @@xb_ck_lagr_min@@ minutes,
+  against @@g_c04_kwh@@ kWh (@@g_c04_kwh_lo@@&ndash;@@g_c04_kwh_hi@@) over @@g_c04_minutes@@ minutes for fixed c = 0.4 and @@g_c01_kwh@@ kWh over @@g_c01_minutes@@ minutes for fixed c = 0.1. The ranges of the baselines overlap that of fixed c = 0.4, so no difference in training energy is established.
+  Every baseline run includes a spare resume job of about ten minutes that did no training (@@nostep_kwh_lo@@&ndash;@@nostep_kwh_hi@@ kWh each), which the fixed c = 0.4 runs do not have; that job also lowers the baselines' mean power
+  (@@xb_ck_gated_power@@ and @@xb_ck_lagr_power@@ W against @@g_c04_power@@ W) and mean utilisation (@@xb_ck_gated_util@@ and @@xb_ck_lagr_util@@% against @@g_c04_util@@%) over all job minutes.
+  Mean memory in use once loaded is @@xb_ck_gated_mem@@ and @@xb_ck_lagr_mem@@ GiB against @@g_c04_mem_gib@@ GiB. In the last ten steps a baseline step takes @@xb_ck_gated_late@@ s (gated) and @@xb_ck_lagr_late@@ s (target-length) against @@ph_c04_late_total@@ s for fixed c = 0.4, in line with their shorter answers.
+  On GSM8K, with two runs per baseline, the gated runs used @@xb_gs_gated_kwh@@ kWh over @@xb_gs_gated_min@@ minutes and the target-length runs @@xb_gs_lagr_kwh@@ kWh over @@xb_gs_lagr_min@@ minutes (both target-length runs hit the time limit and were resumed),
+  against @@xg_c0_kwh@@, @@xg_c01_kwh@@ and @@xg_c04_kwh@@ kWh for fixed c = 0, 0.1 and 0.4.</p>
+  <p class="note">Utilisation and power are means over 16 GPUs and over whole minutes, including start-up and any spare resume job, so they understate how busy a GPU is inside a generation or training phase. Energy is the sum over job minutes of mean power per GPU &times; 16 / 60.
+  Seeds per setting differ: three or five for the fixed coefficients on cricket, three on GSM8K, three per baseline on cricket and two on GSM8K.</p>
 </section>
 
 <section aria-labelledby="h-energy">
   <h2 id="h-energy">Throughput and energy</h2>
-  <p class="sub">Measured during the evaluation run on one serving GPU. Bars are the mean of three seeds; dots are the individual seeds;
+  <p class="sub">Measured during the evaluation run on one serving GPU. Bars are the mean of the seeds (three at c = 0 and 1.0, five at c = 0.1 and 0.4); dots are the individual seeds;
   the dashed line is the base model (one evaluation).</p>
   <div class="controls">
     <label for="en-sel">Metric</label>
@@ -1309,35 +1723,42 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   <div class="tablewrap"><table>
     <thead><tr><th class="l">Task</th><th>Runs</th><th>Training jobs</th><th>Training node-hours</th><th>Training GPU-hours</th><th>Evaluation jobs</th><th>Evaluation GPU-hours</th></tr></thead>
     <tbody>
-      <tr><td>Cricket sweep</td><td>12</td><td>@@n_train_jobs@@ (@@n_timeout@@ hit the time limit)</td><td>@@train_node_h@@</td><td>@@train_gpu_h@@</td><td>@@n_eval_jobs@@</td><td>@@eval_gpu_h@@</td></tr>
-      <tr><td>GSM8K</td><td>6</td><td>@@gs_n_train_jobs@@ (@@gs_n_timeout@@ hit the time limit)</td><td>@@gs_train_node_h@@</td><td>@@gs_train_gpu_h@@</td><td>@@gs_n_eval_jobs@@</td><td>@@gs_eval_gpu_h@@</td></tr>
-      <tr><td><strong>Both</strong></td><td>@@all_runs@@</td><td></td><td></td><td><strong>@@all_train_gpu_h@@</strong></td><td></td><td><strong>@@all_eval_gpu_h@@</strong></td></tr>
+      <tr><td>Cricket sweep (first 12 runs)</td><td>12</td><td>@@n_train_jobs@@ (@@n_timeout@@ hit the time limit)</td><td>@@train_node_h@@</td><td>@@train_gpu_h@@</td><td>@@n_eval_jobs@@</td><td>@@eval_gpu_h@@</td></tr>
+      <tr><td>GSM8K (first 6 runs)</td><td>6</td><td>@@gs_n_train_jobs@@ (@@gs_n_timeout@@ hit the time limit)</td><td>@@gs_train_node_h@@</td><td>@@gs_train_gpu_h@@</td><td>@@gs_n_eval_jobs@@</td><td>@@gs_eval_gpu_h@@</td></tr>
+      <tr><td>Extra seeds and baselines (both tasks)</td><td>@@mt_runs@@ evaluated</td><td class="wrap" style="text-align:right">@@mt_train_jobs@@ (@@mt_timeout@@ hit the time limit; @@mt_active@@ running or pending when the data was pulled)</td><td>@@mt_node_h@@</td><td>@@mt_gpu_h@@</td><td>@@mt_eval_jobs@@</td><td>@@mt_eval_gpu_h@@</td></tr>
+      <tr><td><strong>All</strong></td><td>@@all_runs@@ evaluated</td><td>@@all_train_jobs@@</td><td>@@all_node_h@@</td><td><strong>@@all_train_gpu_h@@</strong></td><td>@@all_eval_jobs@@</td><td><strong>@@all_eval_gpu_h@@</strong></td></tr>
     </tbody></table></div>
-  <p class="note">From Slurm elapsed time: training jobs use 4 nodes &times; 4 GPUs; an evaluation job uses one node, of which one GPU serves the model. The GSM8K evaluation count includes the base model. The GSM8K download job (under a minute, no GPU work) is not counted.</p>
+  <p class="note">From Slurm elapsed time: training jobs use 4 nodes &times; 4 GPUs; an evaluation job uses one node, of which one GPU serves the model. The GSM8K evaluation count includes the base model. The GSM8K download job (under a minute, no GPU work) is not counted.
+  The row for extra seeds and baselines covers all of its jobs, which have finished. Listed as other and not included above: @@mt_smoke@@ single-node smoke tests of the training script (@@mt_smoke_h@@ node-hours)
+  and @@mt_probe@@ single-node raw-text diagnostic jobs (@@mt_probe_h@@ node-hours).</p>
   <p class="note">GPU-hours for the earlier runs are as recorded in the tracker (GPUs &times; wall-clock hours, rounded). The sweep row is the mean per run from Slurm elapsed time:
   @@train_gpu_h@@ GPU-hours over 12 runs = @@gpuh_per_run@@ GPU-hours per run; its accuracy and token ranges are across the four coefficients.</p>
 </section>
 
 <section aria-labelledby="h-table">
-  <h2 id="h-table">All twelve sweep runs</h2>
+  <h2 id="h-table">All @@n_ck@@ fixed-coefficient cricket runs</h2>
   <p class="sub">Select a column header to sort; select it again to reverse the order.</p>
   <div class="tablewrap"><table id="tb-runs">
     <thead><tr></tr></thead><tbody></tbody></table></div>
-  <p class="note">Accuracy, cut-off and per-type columns are percentages of 2,400 (overall) or 800 (per type) sampled answers. Power is the mean of the serving GPU during the evaluation.</p>
+  <p class="note">Accuracy, cut-off and per-type columns are percentages of 2,400 (overall) or 800 (per type) sampled answers. Power is the mean of the serving GPU during the evaluation.
+  "Doubled" is the number of wrong answers whose parsed number is the correct number written two or three times in a row; "If doubled counted" is an estimate of the accuracy with those answers counted as correct, not a measurement.</p>
 </section>
 
 
 <section aria-labelledby="h-gsm">
   <h2 id="h-gsm">Second task: GSM8K</h2>
-  <p class="sub">The same model and training recipe on GSM8K, with c = 0, 0.1 and 0.4 and two seeds each. Each point is one evaluation of 5,276 answers
+  <p class="sub">The same model and training recipe on GSM8K, with c = 0, 0.1 and 0.4 and three seeds each. Each point is one evaluation of 5,276 answers
   (1,319 test problems &times; 4). Base model: @@gs_base_acc@@% accuracy, @@gs_base_tok@@ mean output tokens, @@gs_base_trunc@@% of answers cut off.</p>
   <h3>Accuracy versus answer length</h3>
   <div class="controls">
     <label><input type="checkbox" id="gs-means"> Show per-coefficient means with min&ndash;max whiskers</label>
+    <label><input type="checkbox" id="gs-zoom"> Zoom to 91&ndash;97% (hides the two harness scores below 91%)</label>
   </div>
   <div class="legend" id="gs-legend" role="group" aria-label="Series shown in the GSM8K scatter plot"></div>
   <div class="chart" id="ch-gscatter"></div>
-  <p class="note">The token axis is logarithmic. The accuracy axis starts at 91%, not at zero, so that differences of a fraction of a point are visible; all six tuned runs lie between @@gs_acc_lo@@% and @@gs_acc_hi@@%.</p>
+  <p class="note">The token axis is logarithmic. Filled markers are harness scores. Two seed-3 runs, <code>gsm8k-c0.1-s3</code> (@@rp_q01_acc@@%) and <code>gsm8k-c0.4-s3</code> (@@rp_q04_acc@@%), repeat their answer;
+  for them a hollow marker joined by a dashed line shows the estimate if doubled answers were counted as correct (@@rp_q01_adj@@% and @@rp_q04_adj@@%). The estimate is computed from counts and is not a measurement.
+  The other @@gs_n_clean@@ tuned runs lie between @@gs_acc_lo@@% and @@gs_acc_hi@@%; the zoomed view does not start at zero. With the means shown, the filled mean is the harness mean and the hollow mean the estimate.</p>
   <h3>Throughput and energy</h3>
   <div class="controls">
     <label for="gen-sel">Metric</label>
@@ -1348,7 +1769,8 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
     </select>
   </div>
   <div class="chart" id="ch-genergy"></div>
-  <p class="note">Bars are the mean of two seeds; dots are the two seeds; the dashed line is the base model. One evaluation run per adapter; the same measurement caveats as for cricket apply.</p>
+  <p class="note">Bars are the mean of three seeds; dots are the seeds; the dashed line is the base model. One evaluation run per adapter; the same measurement caveats as for cricket apply.
+  Energy per correct answer uses the harness count of correct answers, so it is higher for the two runs that repeat their answer (the highest dots at c = 0.1 and c = 0.4).</p>
   <h3>Training curves</h3>
   <div class="controls">
     <label for="gtrain-sel">Metric</label>
@@ -1357,19 +1779,20 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
       <option value="2">Mean answer length (tokens)</option>
       <option value="3">Step time (seconds)</option>
     </select>
-    <span id="gtrain-checks" role="group" aria-label="Coefficients shown" style="display:inline-flex;flex-wrap:wrap;gap:6px 14px"></span>
+    <span id="gtrain-checks" role="group" aria-label="Settings shown" style="display:inline-flex;flex-wrap:wrap;gap:6px 14px"></span>
   </div>
   <div class="chart" id="ch-gtrain"></div>
   <p class="note" id="gtrain-note"></p>
   <h3>All GSM8K evaluations</h3>
   <div class="tablewrap"><table id="tb-gsm">
-    <thead><tr><th class="l">Run</th><th>Coefficient</th><th>Seed</th><th>Accuracy %</th><th>Gain over base (points)</th><th>Tokens</th><th>Cut-off %</th>
+    <thead><tr><th class="l">Run</th><th>Coefficient</th><th>Seed</th><th>Accuracy % (harness)</th><th>Doubled of wrong</th><th>If doubled counted % (estimate)</th><th>Gain over base (points)</th><th>Tokens</th><th>Cut-off %</th>
       <th>Answers/s</th><th>GPU power W</th><th>mWh/correct</th></tr></thead><tbody></tbody></table></div>
   <p class="note">@@gs_n_timeout@@ of the first training jobs hit the time limit; those runs (@@gs_resumed_runs@@) were finished by a second job, and each step shows the value from the later log.
   @@gs_unattr@@
   The evaluations of the resumed runs were made after their resume jobs finished, on the step-60 adapters: the evaluation jobs were submitted earlier (hence the lower job ids) but were re-chained to wait for the resume jobs, and Slurm's start times confirm the order (for example, resume job 172714 ran 16:27 to 16:49 and evaluation 172142 started at 16:50 on 2026-11-28).</p>
   <h3>Cricket and GSM8K on the same axes</h3>
-  <p class="sub">Change relative to each task's own base model, per coefficient (means of seeds: three for cricket, two for GSM8K). GSM8K was not run at c = 1.0.</p>
+  <p class="sub">Change relative to each task's own base model, per coefficient (means of seeds: three or five for cricket, three for GSM8K). GSM8K was not run at c = 1.0.
+  GSM8K is shown twice: with the harness scores, and with the estimate in which doubled answers are counted as correct.</p>
   <div class="controls">
     <div class="seg" id="cmp-seg" role="group" aria-label="Comparison metric">
       <button type="button" data-r="gain" aria-pressed="true">Accuracy gain (points)</button>
@@ -1379,29 +1802,136 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   </div>
   <div class="arch" id="ch-cmp"></div>
   <p class="note" id="cmp-note"></p>
-  <p style="max-width:90ch"><strong>What the data shows.</strong> The gain over the base model is @@gs_c0_gain@@ points at c = 0, @@gs_c01_gain@@ at c = 0.1 and @@gs_c04_gain@@ at c = 0.4
-  (single runs: @@gs_rgain_lo@@ to @@gs_rgain_hi@@), smaller than on cricket (@@ck_c0_gain@@, @@ck_c01_gain@@ and @@ck_c04_gain@@), where the base model starts lower (@@base_acc2@@% against @@gs_base_acc@@% on GSM8K).
-  Answers shorten on both tasks at every coefficient, including c = 0. The energy per correct answer falls by a factor of @@gs_c0_efac@@, @@gs_c01_efac@@ and @@gs_c04_efac@@ on GSM8K
-  against @@ck_c0_efac@@, @@ck_c01_efac@@ and @@ck_c04_efac@@ on cricket.</p>
+  <p style="max-width:90ch"><strong>What the data shows.</strong> With the harness scores, the mean change against the base model is @@gs_c0_gain@@ points at c = 0, @@gs_c01_gain@@ at c = 0.1 and @@gs_c04_gain@@ at c = 0.4;
+  the two negative values come from the two seed-3 runs that repeat their answer. With doubled answers counted as correct (an estimate) the changes are @@gs_c0_gain_adj@@, @@gs_c01_gain_adj@@ and @@gs_c04_gain_adj@@ points.
+  In the @@gs_n_clean@@ runs without the defect the gain is @@gs_rgain_lo@@ to @@gs_rgain_hi@@ points, smaller than on cricket (+@@ck_c0_gain@@, +@@ck_c01_gain@@ and +@@ck_c04_gain@@ points), where the base model starts lower (@@base_acc2@@% against @@gs_base_acc@@% on GSM8K).
+  Answers shorten on both tasks at every coefficient, including c = 0. The energy per correct answer falls by a factor of @@gs_c0_efac@@, @@gs_c01_efac@@ and @@gs_c04_efac@@ on GSM8K with the harness counts
+  (@@gs_c0_efac_adj@@, @@gs_c01_efac_adj@@ and @@gs_c04_efac_adj@@ with the estimate) against @@ck_c0_efac@@, @@ck_c01_efac@@ and @@ck_c04_efac@@ on cricket.</p>
+</section>
+
+
+<section aria-labelledby="h-bl">
+  <h2 id="h-bl">Adaptive baselines</h2>
+  <p class="sub">Two published ideas for setting the length penalty during training, run with the same model, data, reward environment and evaluation harness as the fixed coefficients.
+  Both are our re-implementations inside our reward environment, not the authors' code, and their thresholds were chosen by us and not tuned.</p>
+  <ul>
+    <li><strong>Accuracy-gated length term</strong> (runs <code>gated-c0.4-s1..3</code>; in the style of Short-RL, arXiv 2505.12284, and AALC, arXiv 2506.20160): the coefficient 0.4 is applied only while the accuracy of the last training step (512 answers) is at least 95%; otherwise the coefficient is 0.</li>
+    <li><strong>Target-length controller</strong> (runs <code>lagr-c0-s1..3</code>; in the style of LEASH, ACL 2026): the coefficient starts at 0 and after every step moves by 0.02 &times; (mean tokens of correct answers &minus; 256) / 256, clipped to the range 0 to 2.</li>
+  </ul>
+  <h3>Accuracy versus answer length on cricket</h3>
+  <div class="controls">
+    <label><input type="checkbox" id="bs-means"> Show per-method means with min&ndash;max whiskers</label>
+  </div>
+  <div class="legend" id="bs-legend" role="group" aria-label="Methods shown in the baseline scatter plot"></div>
+  <div class="chart" id="ch-bscatter"></div>
+  <p class="note">Each point is one evaluation of 2,400 answers; filled markers are harness scores. The accuracy axis starts at 94.5%, not at zero. For the two runs that repeat their answer (<code>sweep-c0.4-s2</code>, <code>gated-c0.4-s3</code>)
+  a hollow marker joined by a dashed line shows the estimate if doubled answers were counted as correct.</p>
+  <h3>Results per run</h3>
+  <div class="tablewrap"><table id="tb-bl">
+    <thead><tr><th class="l">Method</th><th class="l">Run</th><th>Accuracy % (harness)</th><th>If doubled counted % (estimate)</th><th>Tokens</th><th>Answers/s</th><th>mWh/correct</th><th>Doubled of wrong</th></tr></thead>
+    <tbody></tbody></table></div>
+  <h3>Controller history during training</h3>
+  <p class="sub">What each baseline did step by step. Lines are revealed up to the selected step; the selected run is drawn strongly, the others faintly.</p>
+  <div class="controls">
+    <label for="ct-run">Run</label><select id="ct-run"></select>
+    <label for="ct-met">Metric</label>
+    <select id="ct-met">
+      <option value="3">Length coefficient after the update</option>
+      <option value="1">Accuracy of the step's 512 answers (%)</option>
+      <option value="2">Mean tokens of the step's correct answers</option>
+    </select>
+  </div>
+  <div class="player">
+    <button type="button" id="ct-play" aria-pressed="false">Play</button>
+    <input type="range" id="ct-step" min="1" max="60" step="1" value="60" aria-label="Training step">
+    <output id="ct-out" for="ct-step"></output>
+  </div>
+  <div class="chart" id="ch-ctrl"></div>
+  <p class="note" id="ct-info"></p>
+  <p style="max-width:90ch"><strong>What the data shows.</strong>
+  On cricket the accuracy-gated runs reach @@bg_acc@@% (@@bg_acc_lo@@&ndash;@@bg_acc_hi@@) at @@bg_tok@@ tokens (@@bg_tok_lo@@&ndash;@@bg_tok_hi@@) and the target-length runs @@bl_acc@@% (@@bl_acc_lo@@&ndash;@@bl_acc_hi@@) at @@bl_tok@@ tokens (@@bl_tok_lo@@&ndash;@@bl_tok_hi@@), three seeds each.
+  Fixed c = 0.4 reaches @@c04_acc@@% (@@c04_acc_lo@@&ndash;@@c04_acc_hi@@) at @@c04_tok@@ tokens (@@c04_tok_lo@@&ndash;@@c04_tok_hi@@) and fixed c = 0.1 @@c01_acc@@% (@@c01_acc_lo@@&ndash;@@c01_acc_hi@@) at @@c01_tok@@ tokens, five seeds each.
+  So both adaptive methods have a lower mean token count and a higher mean harness accuracy than fixed c = 0.4, but every range overlaps that of fixed c = 0.4, and with three seeds the difference is not established.
+  Part of the accuracy difference is answer repetition: counting doubled answers as correct (an estimate), fixed c = 0.4 would be at @@c04_adj@@% and the gated runs at @@bg_adj@@%.
+  Energy per correct answer is @@bg_mwh@@ mWh (gated) and @@bl_mwh@@ mWh (target-length) against @@c04_mwh@@ mWh for fixed c = 0.4.</p>
+  <p style="max-width:90ch"><strong>The gate was open most of the time.</strong> The accuracy of a training step first reached 95% at step @@g_on_lo@@&ndash;@@g_on_hi@@, and the coefficient was 0.4 for @@g_steps_lo@@&ndash;@@g_steps_hi@@ of the 60 steps,
+  so these runs behaved much like fixed c = 0.4 with a delayed start. One of the three (<code>gated-c0.4-s3</code>) shows answer repetition (@@rp_g3_dbl@@ of @@rp_g3_wrong@@ wrong answers).</p>
+  <p style="max-width:90ch"><strong>The target-length controller ended well below its target.</strong> The mean length of correct answers fell below 256 tokens at step @@l_cross_lo@@&ndash;@@l_cross_hi@@, when the coefficient had already risen to its peak of @@l_peak_lo@@&ndash;@@l_peak_hi@@.
+  From there the coefficient can only fall by 0.02 &times; (256 &minus; tokens) / 256 per step: about @@l_dec@@ per step at the @@l_l10_mean@@ tokens of the last ten steps, so it would need about @@l_steps_zero@@ more steps to return to zero.
+  At step 60 it was still @@l_final_lo@@&ndash;@@l_final_hi@@, the correct answers of the last ten training steps averaged @@l_l10_lo@@&ndash;@@l_l10_hi@@ tokens, and the held-out answers @@l_ev_tok_lo@@&ndash;@@l_ev_tok_hi@@ tokens, against a target of 256.
+  None of the three target-length runs shows answer repetition.</p>
+  <p style="max-width:90ch"><strong>GSM8K.</strong> Two runs of each method. Accuracy-gated: 95.32% at 189 tokens and 95.32% at 110 tokens. Target-length controller: 95.53% at 189 tokens, and 92.04% at 507 tokens with 4.28% of answers cut off. For comparison, the fixed-coefficient GSM8K runs without answer repetition score about 95&ndash;96%, and the base model 91.91% at 776 tokens. On GSM8K the controller behaved differently from cricket: answers were already near the 256-token target, so the coefficient peaked at about 0.2 and fell back towards zero; in the second run the answers then grew longer again and the result is close to the base model's accuracy. With two runs per method this shows no advantage of either adaptive method over a small fixed coefficient on GSM8K.</p>
+</section>
+
+<section aria-labelledby="h-rep">
+  <h2 id="h-rep">Answer repetition: an output-format failure under a length term</h2>
+  <p class="sub">Found on 2026-11-29. Some adapters trained with a length term repeat the closing reasoning marker and the answer. The arithmetic is right, but the served answer is scored wrong.</p>
+  <h3>The mechanism</h3>
+  <div class="player"><button type="button" id="rp-play" aria-pressed="false">Play</button><span class="note" style="margin:0">Steps through the four stages</span></div>
+  <ol class="flow rep" id="rp-flow">
+    <li><b>Raw model output</b><span class="ds">the adapter closes its reasoning, answers, then does both again</span><code>...&lt;/think&gt;3
+Final answer: 3&lt;/think&gt;3
+Final answer: 3</code></li>
+    <li><b>The evaluation server removes the markers</b><span class="ds">its reasoning parser strips <code style="display:inline;padding:1px 4px">&lt;/think&gt;</code> and what precedes it</span><code>3
+Final answer: 33
+Final answer: 3</code></li>
+    <li><b>The copies run together</b><span class="ds">the first "Final answer" line now carries the number twice</span><code>Final answer: 33</code></li>
+    <li><b>The exact check fails</b><span class="ds">the parsed number is not the correct number</span><code>33 &ne; 3  &rarr;  wrong</code></li>
+  </ol>
+  <p class="note">The first box is the example recorded for this defect. The second and third boxes are a schematic of the merge described in the diagnosis, not a captured server output: what is established is that the markers are removed,
+  the copies run together into "Final answer: 33", and the exact check marks the answer wrong. The training reward did not penalise the repetition: the training-side parser scored these answers as correct.</p>
+  <h3>How many answers are affected</h3>
+  <p class="sub">Wrong answers per affected run, as a share of that run's evaluated answers. "Doubled" means the parsed number is the correct number written two or three times in a row (for example 88 for 8).</p>
+  <div class="legend" aria-hidden="true"><span style="display:inline-flex;align-items:center;font-size:.88rem;margin-right:14px"><span class="chip cv-dbl"></span>wrong, doubled correct number</span>
+    <span style="display:inline-flex;align-items:center;font-size:.88rem"><span class="chip cv-oth"></span>wrong for another reason</span></div>
+  <div id="rp-bars"></div>
+  <p class="note" id="rp-zero"></p>
+  <h3>Harness score, estimate and raw-text check</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th class="l">Run</th><th>Answers</th><th>Wrong</th><th>Doubled</th><th>Harness accuracy % (4 answers per question)</th><th>If doubled counted % (estimate)</th><th>Raw-text check % (1 answer per question)</th></tr></thead>
+    <tbody>
+      <tr><td><code>sweep-c0.4-s2</code> (cricket, fixed 0.4)</td><td>@@rp_s2_n@@</td><td>@@rp_s2_wrong@@</td><td>@@rp_s2_dbl@@</td><td>@@rp_s2_acc@@</td><td>@@rp_s2_adj@@</td><td>@@raw_s2@@ of @@raw_s2_n@@</td></tr>
+      <tr><td><code>gated-c0.4-s3</code> (cricket, gated 0.4)</td><td>@@rp_g3_n@@</td><td>@@rp_g3_wrong@@</td><td>@@rp_g3_dbl@@</td><td>@@rp_g3_acc@@</td><td>@@rp_g3_adj@@</td><td>not run</td></tr>
+      <tr><td><code>gsm8k-c0.1-s3</code> (GSM8K, fixed 0.1)</td><td>@@rp_q01_n@@</td><td>@@rp_q01_wrong@@</td><td>@@rp_q01_dbl@@</td><td>@@rp_q01_acc@@</td><td>@@rp_q01_adj@@</td><td>not run</td></tr>
+      <tr><td><code>gsm8k-c0.4-s3</code> (GSM8K, fixed 0.4)</td><td>@@rp_q04_n@@</td><td>@@rp_q04_wrong@@</td><td>@@rp_q04_dbl@@</td><td>@@rp_q04_acc@@</td><td>@@rp_q04_adj@@</td><td>@@raw_q04@@ of @@raw_q04_n@@</td></tr>
+    </tbody></table></div>
+  <p class="note">The harness accuracy is the measured score and stays the primary number in this report. "If doubled counted" = (answers &minus; wrong + doubled) / answers; it is an estimate, not a measurement.
+  The raw-text check scores the model's text without the server's reasoning parser, with one answer per question (diagnostic jobs 179185 and 179186), so it is not directly comparable with the four-sample harness score.
+  In the raw text of <code>gsm8k-c0.4-s3</code>, @@raw_multi@@ of @@raw_multi_of@@ answers contain "Final answer" more than once.</p>
+  <h3>What it means</h3>
+  <ul>
+    <li><strong>A reward that checks only the final number lets a format defect through.</strong> During training these answers were scored as correct, so nothing pushed against the repetition, and the length term may even favour ending quickly over ending cleanly. The data do not show the cause.</li>
+    <li><strong>A different serving parser turns the defect into wrong answers.</strong> The same adapter is right in training and wrong in evaluation because the two sides parse the output differently.</li>
+    <li><strong>A user would still see repeated text</strong>, even where a tolerant parser recovers the number. Counting the doubled answers as correct therefore overstates the quality of these adapters.</li>
+    <li><strong>It appeared only with a length term, and not always.</strong> @@n_affected@@ of @@n_adapters@@ evaluated adapters are affected: fixed c = 0.4 (cricket seed 2, GSM8K seed 3), fixed c = 0.1 (GSM8K seed 3) and the gated 0.4 (cricket seed 3).
+      Another @@n_clean@@ adapters, including every c = 0 run and every target-length run, and the base model show none; one more (<code>gsm8k-gated-c0.4-s2</code>) has a single such answer among 5,276, which can happen by chance and is not counted as affected.</li>
+    <li><strong>Both badly affected GSM8K runs are seed 3.</strong> The seed fixes the order of the training questions. Whether that is the cause has not been verified.</li>
+  </ul>
+  <h3>Possible fixes (not implemented)</h3>
+  <ul>
+    <li>Reject answers that contain "Final answer" more than once in the training reward.</li>
+    <li>Stop generation at the first "Final answer" line.</li>
+  </ul>
 </section>
 
 <section aria-labelledby="h-find">
   <h2 id="h-find">Findings</h2>
   <ol class="find">
     <li><strong>A plain correct/incorrect reward (c = 0) was enough to raise accuracy and shorten answers.</strong>
-      Accuracy rose from about 86% to @@c0_acc@@% (mean of 3 seeds, range @@c0_acc_lo@@&ndash;@@c0_acc_hi@@), and answers were about @@c0_shorter@@% shorter
+      Accuracy rose from about 86% to @@c0_acc@@% (mean of @@c0_n@@ seeds, range @@c0_acc_lo@@&ndash;@@c0_acc_hi@@), and answers were about @@c0_shorter@@% shorter
       (about @@base_tok@@ &rarr; @@c0_tok@@ tokens) with no length reward. Cut-offs at the token limit went from about 10% to about 0 (@@c0_trunc@@%).</li>
     <li><strong>The length term buys tokens, not accuracy.</strong>
-      c = 0.1: @@c01_acc@@% (@@c01_acc_lo@@&ndash;@@c01_acc_hi@@) at @@c01_tok@@ tokens (@@c01_tok_lo@@&ndash;@@c01_tok_hi@@);
-      c = 0.4: @@c04_acc@@% (@@c04_acc_lo@@&ndash;@@c04_acc_hi@@) at @@c04_tok@@ tokens (@@c04_tok_lo@@&ndash;@@c04_tok_hi@@);
-      c = 1.0: @@c10_acc@@% (@@c10_acc_lo@@&ndash;@@c10_acc_hi@@) at @@c10_tok@@ tokens (@@c10_tok_lo@@&ndash;@@c10_tok_hi@@).
+      c = 0.1 (@@c01_n@@ seeds): @@c01_acc@@% (@@c01_acc_lo@@&ndash;@@c01_acc_hi@@) at @@c01_tok@@ tokens (@@c01_tok_lo@@&ndash;@@c01_tok_hi@@);
+      c = 0.4 (@@c04_n@@ seeds): @@c04_acc@@% (@@c04_acc_lo@@&ndash;@@c04_acc_hi@@) at @@c04_tok@@ tokens (@@c04_tok_lo@@&ndash;@@c04_tok_hi@@);
+      c = 1.0 (@@c10_n@@ seeds): @@c10_acc@@% (@@c10_acc_lo@@&ndash;@@c10_acc_hi@@) at @@c10_tok@@ tokens (@@c10_tok_lo@@&ndash;@@c10_tok_hi@@).
       No setting with a length term had a higher mean accuracy than c = 0.</li>
     <li><strong>Seed-to-seed spread is larger with a length term.</strong>
       The min&ndash;max range of accuracy across seeds was @@c0_acc_spread@@ points at c = 0, @@c01_acc_spread@@ at c = 0.1, @@c04_acc_spread@@ at c = 0.4 and @@c10_acc_spread@@ at c = 1.0;
-      it grows from 0 to 0.4 and is smaller again at 1.0, though with three seeds the last two cannot be ranked.
-      One seed at c = 0.4 (<code>sweep-c0.4-s2</code>) fell to @@s2_mile@@% on milestone questions while staying above 99% on the other two types. This was not a loss of ability: the adapter repeats its answer after the closing reasoning marker, and the repeated copies run together when the server strips the markers (see the note under "Per question type"). It is an output-format defect that appeared only with a length term.</li>
+      it grows from 0 to 0.4 and is smaller again at 1.0, though with three to five seeds the last two cannot be ranked.
+      One seed at c = 0.4 (<code>sweep-c0.4-s2</code>) fell to @@s2_mile@@% on milestone questions while staying above 99% on the other two types. This was not a per-category loss of ability but answer repetition (see "Answer repetition"): @@rp_s2_dbl@@ of its @@rp_s2_wrong@@ wrong answers are the correct number written two or three times in a row.
+      With those counted as correct, the c = 0.4 mean would be @@c04_adj@@% instead of @@c04_acc@@% (an estimate).</li>
     <li><strong>Energy per correct answer falls with answer length.</strong>
-      Base model: @@base_mwh@@ mWh per correct answer. Means of three seeds: @@c0_mwh@@ mWh at c = 0, @@c01_mwh@@ at c = 0.1, @@c04_mwh@@ at c = 0.4, @@c10_mwh@@ at c = 1.0.</li>
+      Base model: @@base_mwh@@ mWh per correct answer. Means over seeds: @@c0_mwh@@ mWh at c = 0, @@c01_mwh@@ at c = 0.1, @@c04_mwh@@ at c = 0.4, @@c10_mwh@@ at c = 1.0.</li>
     <li><strong>Training gets faster as answers shorten.</strong>
       Step time drops during every run as answers shorten, and drops sooner and further with a larger coefficient (see the step-time curves and the figures under them).</li>
     <li><strong>Late in training, fixed costs dominate the step.</strong>
@@ -1414,19 +1944,28 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
       Qwen3.6-35B-A3B (mixture of experts) @@q36_acc0@@% &rarr; @@q36_acc1@@%, @@q36_tok0@@ &rarr; @@q36_tok1@@ tokens,
       with its milestone accuracy going down from @@q36_mile0@@% to @@q36_mile1@@%.</li>
   </ol>
-  <h3>Second task (GSM8K, two seeds per setting)</h3>
+  <h3>Second task (GSM8K, three seeds per setting)</h3>
   <ol class="find" start="8">
-    <li><strong>The recipe carries over, with a smaller gain.</strong> From a base of @@gs_base_acc@@%, mean accuracy is @@gs_c0_acc@@% at c = 0, @@gs_c01_acc@@% at c = 0.1 and @@gs_c04_acc@@% at c = 0.4:
-      a gain of @@gs_gain_lo@@ to @@gs_gain_hi@@ points at every coefficient.</li>
-    <li><strong>c = 0 again shortens answers without a length term, but not reproducibly.</strong> The two seeds reach @@gs_c0_a1@@% at @@gs_c0_t1@@ tokens and @@gs_c0_a2@@% at @@gs_c0_t2@@ tokens
-      (base: @@gs_base_tok@@), so the amount of shortening differs widely between seeds.</li>
-    <li><strong>c = 0.1 has the highest mean accuracy on GSM8K</strong> (@@gs_c01_a1@@% and @@gs_c01_a2@@%) with @@gs_c01_ratio@@&times; fewer tokens than the base model (@@gs_c01_t1@@ and @@gs_c01_t2@@ tokens).
-      <strong>c = 0.4</strong> gives @@gs_c04_ratio@@&times; fewer tokens (@@gs_c04_t1@@ and @@gs_c04_t2@@) at a mean accuracy @@gs_c04_cost@@ points below c = 0.1 (@@gs_c04_a1@@% and @@gs_c04_a2@@%).</li>
-    <li><strong>The accuracy differences between coefficients on GSM8K are not established.</strong> The three means lie within @@gs_mean_spread@@ points of each other, while two seeds of the same setting differ by up to @@gs_seed_spread@@ points (c = 0.4).
-      With two seeds per setting these differences cannot be told apart from seed-to-seed variation; no significance is claimed.</li>
-    <li><strong>The remaining errors on GSM8K are not explained by cut-offs.</strong> After training, @@gs_err_lo@@&ndash;@@gs_err_hi@@% of answers are still wrong, while the cut-off rate is at most @@gs_trunc_rest@@% in five runs
-      and @@gs_trunc_top@@% in <code>@@gs_trunc_top_run@@</code> (base: @@gs_base_trunc@@%).</li>
-    <li><strong>Energy per correct answer falls with answer length on GSM8K as well.</strong> Base: @@gs_base_mwh@@ mWh; c = 0: @@gs_c0_m1@@ and @@gs_c0_m2@@; c = 0.1: @@gs_c01_m1@@ and @@gs_c01_m2@@; c = 0.4: @@gs_c04_m1@@ and @@gs_c04_m2@@ mWh.</li>
+    <li><strong>The recipe carries over, with a smaller gain.</strong> From a base of @@gs_base_acc@@%, the three c = 0 seeds reach @@gs_c0_accs@@% (mean @@gs_c0_acc@@%, @@gs_c0_gain@@ points).
+      The @@gs_n_lenclean@@ runs with a length term that do not repeat their answer reach @@gs_len_clean_lo@@&ndash;@@gs_len_clean_hi@@%.</li>
+    <li><strong>c = 0 again shortens answers without a length term, by very different amounts.</strong> The three seeds end at @@gs_c0_toks@@ tokens (base: @@gs_base_tok@@).</li>
+    <li><strong>With a length term, the harness means are pulled down by answer repetition in the two seed-3 runs.</strong>
+      c = 0.1: @@gs_c01_accs@@% (harness mean @@gs_c01_acc@@%; @@gs_c01_adj@@% if doubled answers are counted as correct) at @@gs_c01_tok@@ tokens, @@gs_c01_ratio@@&times; fewer than the base model.
+      c = 0.4: @@gs_c04_accs@@% (harness mean @@gs_c04_acc@@%; @@gs_c04_adj@@% with the same estimate) at @@gs_c04_tok@@ tokens, @@gs_c04_ratio@@&times; fewer.
+      The harness scores are the measurements; the adjusted figures are estimates from answer counts.</li>
+    <li><strong>The accuracy differences between coefficients on GSM8K are not established.</strong> Setting the repetition aside (estimates), the three means lie within @@gs_adj_spread@@ points of each other
+      (@@gs_c0_adj@@, @@gs_c01_adj@@ and @@gs_c04_adj@@%). With three seeds per setting no significance is claimed.</li>
+    <li><strong>In the runs without repetition, the remaining errors are not explained by cut-offs.</strong> @@gs_err_lo@@&ndash;@@gs_err_hi@@% of their answers are still wrong, while the cut-off rate after training is at most @@gs_trunc_max@@% in any GSM8K run (base: @@gs_base_trunc@@%).</li>
+    <li><strong>Energy per correct answer falls with answer length on GSM8K as well.</strong> Base: @@gs_base_mwh@@ mWh; c = 0: @@gs_c0_clean_mwhs@@ mWh; c = 0.1: @@gs_c01_clean_mwhs@@ mWh; c = 0.4: @@gs_c04_clean_mwhs@@ mWh
+      (runs without repetition; the two affected runs are higher because fewer of their answers count as correct).</li>
+  </ol>
+  <h3>Adaptive baselines and answer repetition</h3>
+  <ol class="find" start="14">
+    <li><strong>The two adaptive baselines land near fixed c = 0.4, and the ranges overlap.</strong> On cricket, three seeds each: accuracy-gated @@bg_acc@@% (@@bg_acc_lo@@&ndash;@@bg_acc_hi@@) at @@bg_tok@@ tokens (@@bg_tok_lo@@&ndash;@@bg_tok_hi@@);
+      target-length controller @@bl_acc@@% (@@bl_acc_lo@@&ndash;@@bl_acc_hi@@) at @@bl_tok@@ tokens (@@bl_tok_lo@@&ndash;@@bl_tok_hi@@); fixed c = 0.4, five seeds, @@c04_acc@@% (@@c04_acc_lo@@&ndash;@@c04_acc_hi@@) at @@c04_tok@@ tokens (@@c04_tok_lo@@&ndash;@@c04_tok_hi@@).
+      Both baselines are our re-implementations of published ideas with thresholds that were not tuned, so this is not a verdict on the published methods.</li>
+    <li><strong>A length term can produce answer repetition, which the training reward did not catch.</strong> @@n_affected@@ of @@n_adapters@@ evaluated adapters repeat the closing reasoning marker and the answer; the evaluation server merges the copies and the exact check fails.
+      All four were trained with a length term (fixed 0.1 or 0.4, or the gated 0.4); none of the c = 0 or target-length adapters shows it, and nor does the base model. The largest effect is <code>gsm8k-c0.1-s3</code>: @@rp_q01_acc@@% in the harness, @@rp_q01_adj@@% if doubled answers were counted as correct.</li>
   </ol>
   <h3>Related negative result</h3>
   <p style="max-width:90ch">Speculative decoding (tried on 2026-11-23 on the RLVR-tuned Qwen3.8-27B) was slower than the target model alone:
@@ -1443,10 +1982,13 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
 <section aria-labelledby="h-cav">
   <h2 id="h-cav">Caveats</h2>
   <ul>
-    <li>Three seeds per coefficient. Means and min&ndash;max ranges are shown; no significance test is claimed.</li>
-    <li>The accuracy ranges of c = 0.4 (@@c04_acc_lo@@&ndash;@@c04_acc_hi@@%) and c = 1.0 (@@c10_acc_lo@@&ndash;@@c10_acc_hi@@%) overlap, so the order of those two settings is not established.</li>
-    <li>Two tasks, both with a single numeric answer that is checked exactly. GSM8K has two seeds per setting and was not run at c = 1.0, so its results are weaker evidence than the cricket sweep.</li>
-    <li>On GSM8K the differences between coefficients (within @@gs_mean_spread@@ points) are smaller than the largest difference between two seeds of one setting (@@gs_seed_spread@@ points).</li>
+    <li>Three to five seeds per setting on cricket (three at c = 0 and 1.0, five at c = 0.1 and 0.4, three per baseline) and three on GSM8K. Means and min&ndash;max ranges are shown; no significance test is claimed.</li>
+    <li>The accuracy ranges of c = 0.4 (@@c04_acc_lo@@&ndash;@@c04_acc_hi@@%) and c = 1.0 (@@c10_acc_lo@@&ndash;@@c10_acc_hi@@%) overlap, so the order of those two settings is not established. The ranges of both adaptive baselines overlap those of fixed c = 0.4 as well.</li>
+    <li>Two tasks, both with a single numeric answer that is checked exactly. GSM8K was not run at c = 1.0.</li>
+    <li>Harness accuracy is the primary number throughout. In four runs it is lowered by answer repetition, an output-format defect. The "if doubled counted" figures are estimates from answer counts, not measurements; a raw-text check exists for two of the four runs only, with one answer per question instead of four.</li>
+    <li>Both badly affected GSM8K runs are seed 3 (the seed fixes the order of the training questions). Whether the seed is the cause is not verified.</li>
+    <li>The adaptive baselines are re-implementations inside our reward environment, not the authors' code, and their thresholds (95% accuracy, 256 tokens, step 0.02) were chosen by us and not tuned. On GSM8K each baseline has only two runs.</li>
+    <li>GPU telemetry and per-phase timings cover all @@n_tel@@ runs. @@n_nostep@@ runs include a spare resume job that did no training; its minutes and energy are counted in the run, which lowers that run's mean power and utilisation slightly.</li>
     <li>Energy is one evaluation run per adapter with few power samples (@@ps_lo@@ to @@ps_hi@@ for the tuned sweep runs). Durations include harness start-up.</li>
     <li>Training reward includes the length term, so it is not comparable across coefficients. Use held-out accuracy for comparisons.</li>
     <li>The sweep runs were 60 steps; the earlier 100-step run used a different seed (42) and step count, so it is shown for context, not as a fourth seed of c = 0.4.</li>
@@ -1458,14 +2000,15 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   <h2 id="h-value">Benefits and value of these experiments</h2>
   <p style="max-width:90ch">What the runs make possible, with the measured numbers behind each point. All figures are from the held-out evaluations in this report.</p>
   <ul>
-    <li><strong>Higher accuracy from a small adapter.</strong> A rank-32 LoRA adapter of about 95 MB, trained in 16 to 32 GPU-hours, raised cricket accuracy from 86.4% to between 97.2% and 99.9% depending on the coefficient, and GSM8K accuracy from 91.9% to about 95&ndash;96%. The base model's weights are unchanged.</li>
-    <li><strong>No more answers lost to the token limit.</strong> The base model lost about 10% of cricket answers and 6% of GSM8K answers at the 4,096-token limit. After training the cut-off rate was at or near zero in every run.</li>
-    <li><strong>Lower cost per answer at inference.</strong> Energy per correct answer on cricket fell from 94.7 mWh to 54.2, 18.7, 12.3 and 9.6 mWh at c = 0, 0.1, 0.4 and 1.0, and answers per second on one GPU rose from 5.0 to between 6.7 and 20.7. On GSM8K energy per correct answer fell from 38.9 mWh to 24.1, 14.1 and 9.6 mWh.</li>
-    <li><strong>A dial, with its price marked.</strong> The length coefficient lets an operator choose a point on a measured curve: c = 0.1 keeps accuracy within about half a point of the best setting on cricket with 3.6 times fewer tokens than c = 0; c = 0.4 and c = 1.0 cut tokens further but cost one to three points and vary more between seeds.</li>
-    <li><strong>A control that separates two effects.</strong> The c = 0 runs show that plain correct/incorrect reward already gives the accuracy gain and removes cut-offs, and shortens answers by about 42% on cricket and 55% on GSM8K. The length term adds token and energy savings, not accuracy.</li>
-    <li><strong>A warning that an overall score can hide.</strong> One c = 0.4 seed fell to 86.25% on one cricket question type while staying above 99% on the other two. The cause was an output-format defect, not wrong arithmetic: the adapter repeats its answer and the copies run together in the served output. Per-category evaluation, several seeds and a look at raw outputs are needed before a length-penalised adapter is deployed.</li>
-    <li><strong>Cheaper training as a side effect.</strong> Runs with shorter answers finished sooner: about 16 GPU-hours and 8.7 kWh per run at c = 1.0 against about 32 GPU-hours and 17.5 kWh at c = 0.</li>
-    <li><strong>Engineering guidance for the training system.</strong> The per-step timings show the weight push to the generation engines staying at 12 to 15 s while generation shrinks, so it becomes the largest fixed cost in late steps; GPU utilisation averaged 21&ndash;23%. Both point to where the system can be made faster.</li>
+    <li><strong>Higher accuracy from a small adapter.</strong> A rank-32 LoRA adapter of about 95 MB, trained in @@v_gpuh_lo@@ to @@v_gpuh_hi@@ GPU-hours (means per coefficient), raised cricket accuracy from @@base_acc@@% to between @@v_ck_lo@@% and @@v_ck_hi@@% (means per coefficient), and GSM8K accuracy from @@gs_base_acc1@@% to @@gs_acc_lo@@&ndash;@@gs_acc_hi@@% in the @@gs_n_clean@@ runs without answer repetition. The base model's weights are unchanged.</li>
+    <li><strong>No more answers lost to the token limit.</strong> The base model lost about 10% of cricket answers and 6% of GSM8K answers at the 4,096-token limit. After training the cut-off rate was at most @@v_trunc_max@@% in every evaluated run.</li>
+    <li><strong>Lower cost per answer at inference.</strong> Energy per correct answer on cricket fell from @@base_mwh@@ mWh to @@c0_mwh@@, @@c01_mwh@@, @@c04_mwh@@ and @@c10_mwh@@ mWh at c = 0, 0.1, 0.4 and 1.0, and answers per second on one GPU rose from @@base_aps@@ to between @@v_aps_lo@@ and @@v_aps_hi@@. On GSM8K energy per correct answer fell from @@gs_base_mwh@@ mWh to @@gs_c0_mwh@@ mWh at c = 0 and, in the runs without answer repetition, to @@gs_c01_clean_mwh@@ and @@gs_c04_clean_mwh@@ mWh at c = 0.1 and 0.4.</li>
+    <li><strong>A dial, with its price marked.</strong> The length coefficient lets an operator choose a point on a measured curve: c = 0.1 keeps mean accuracy within @@c01_gap@@ points of the best setting on cricket with @@v_c01_ratio@@ times fewer tokens than c = 0; c = 0.4 and c = 1.0 cut tokens further at a mean cost of @@c04_gap@@ and @@c10_gap@@ points and vary more between seeds.</li>
+    <li><strong>A control that separates two effects.</strong> The c = 0 runs show that plain correct/incorrect reward already gives the accuracy gain and removes cut-offs, and shortens answers by about @@c0_shorter@@% on cricket and @@gs_c0_tokred@@% on GSM8K. The length term adds token and energy savings, not accuracy.</li>
+    <li><strong>A failure mode found before deployment.</strong> @@n_affected@@ of @@n_adapters@@ adapters, all trained with a length term, repeat their final answer. On cricket this first showed as one seed at @@s2_mile@@% on one question type while staying above 99% on the other two; on GSM8K it gave harness scores of @@rp_q01_acc@@% and @@rp_q04_acc@@%. The arithmetic was right; the output format was not. Per-category evaluation, several seeds and a look at raw outputs are needed before a length-penalised adapter is deployed.</li>
+    <li><strong>Published alternatives checked in the same harness.</strong> Two adaptive schemes re-implemented from published ideas gave @@bg_acc@@% at @@bg_tok@@ tokens and @@bl_acc@@% at @@bl_tok@@ tokens on cricket, close to fixed c = 0.4 (@@c04_acc@@% at @@c04_tok@@ tokens) with overlapping ranges, so a fixed coefficient is not shown to be worse or better.</li>
+    <li><strong>Cheaper training as a side effect.</strong> Runs with shorter answers finished sooner: about @@c10_gpuh@@ GPU-hours and @@g_c10_kwh@@ kWh per run at c = 1.0 against about @@c0_gpuh@@ GPU-hours and @@g_c0_kwh@@ kWh at c = 0.</li>
+    <li><strong>Engineering guidance for the training system.</strong> The per-step timings show the weight push to the generation engines staying at @@refit_lo@@ to @@refit_hi@@ s while generation shrinks, so it becomes the largest fixed cost in late steps; GPU utilisation averaged @@v_util_lo@@&ndash;@@v_util_hi@@% (means per fixed coefficient on cricket). Both point to where the system can be made faster.</li>
     <li><strong>Evidence beyond one model and one task.</strong> The same recipe improved three architectures on cricket (dense, mixture of experts, hybrid Mamba mixture of experts) and one model on a second, public task, all scored with one harness.</li>
   </ul>
 </section>
@@ -1478,16 +2021,20 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
     <li>the c = 0 control, which separates the effect of the correctness reward from the effect of the length term;</li>
     <li>results on three architectures with the same evaluation harness;</li>
     <li>measured GPU power on Vera Rubin;</li>
-    <li>a training-cost comparison with LoRA on distilled traces.</li>
+    <li>a training-cost comparison with LoRA on distilled traces;</li>
+    <li>two adaptive length-penalty schemes, re-implemented from published ideas with untuned thresholds, run in the same harness next to fixed coefficients;</li>
+    <li>a documented failure mode of length-penalised training, answer repetition, with counts per run and a raw-text check.</li>
   </ul>
 </section>
 
 <section aria-labelledby="h-next">
   <h2 id="h-next">Possible next steps</h2>
-  <p style="max-width:90ch">Nothing in this report is still pending: the GSM8K runs have finished and are included above. These are suggestions, not results.</p>
+  <p style="max-width:90ch">All runs submitted for this report have finished and are included above. The rest of this section is suggestions, not results.</p>
   <ul>
-    <li><strong>More seeds.</strong> Three seeds do not rank c = 0.4 against c = 1.0 on cricket, and two seeds do not rank any coefficient against another on GSM8K.</li>
-    <li><strong>A published adaptive-penalty baseline.</strong> Running one of the published length-penalty methods in the same harness would show whether a fixed coefficient is competitive.</li>
+    <li><strong>Fix the reward and rerun the affected seeds.</strong> Reject answers with more than one "Final answer" in the reward, then retrain <code>gsm8k-c0.1-s3</code>, <code>gsm8k-c0.4-s3</code>, <code>sweep-c0.4-s2</code> and <code>gated-c0.4-s3</code> to see whether the repetition and the accuracy loss disappear.</li>
+    <li><strong>Raw-text re-evaluation with four samples per question.</strong> The raw-text check used one answer per question and covers two runs; repeating it with four samples for all four affected runs would replace the estimates with measurements.</li>
+    <li><strong>Tune the baselines' thresholds.</strong> The gate at 95% accuracy and the 256-token target with step 0.02 were chosen once. The controller ended well below its target, so a faster-falling coefficient or a different target is the first thing to try.</li>
+    <li><strong>More seeds.</strong> Three to five seeds do not rank c = 0.4, c = 1.0 and the two baselines against each other on cricket, and three seeds do not rank the coefficients on GSM8K.</li>
     <li><strong>Cleaner energy measurements.</strong> Longer evaluation runs, with start-up time excluded and repeated per adapter, would give more power samples and tighter throughput and energy figures.</li>
     <li><strong>Network and CPU telemetry.</strong> None was collected, so the report cannot say what the refit and the engines' idle time consist of.</li>
   </ul>
@@ -1495,16 +2042,17 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
 
 <section aria-labelledby="h-concl">
   <h2 id="h-concl">Conclusion</h2>
-  <p style="max-width:90ch">Reinforcement learning with a verifiable reward and a small LoRA adapter made Nemotron 3.5 Lightning 30B both more accurate and much cheaper to run on two tasks with exact numeric answers. Most of the accuracy gain came from the correct/incorrect reward itself: with no length term, cricket accuracy rose from 86.4% to 99.85% and GSM8K accuracy from 91.9% to 95.7%, answers that ran into the token limit almost disappeared, and answers became about half as long.</p>
-  <p style="max-width:90ch">Adding a length term to the reward is a trade, not a free gain. A small coefficient (c = 0.1) kept accuracy close to the best setting on both tasks while cutting output tokens about 6 times on cricket and 4 times on GSM8K against the base model, and energy per correct answer about 5 times and 2.8 times. Larger coefficients cut tokens and energy further, at a cost of one to three points of accuracy on cricket and about one point on GSM8K, with more variation between seeds and, in one run, a sharp drop on a single question type, caused by the adapter repeating its answer.</p>
-  <p style="max-width:90ch">For practical use the results suggest: train with plain correctness reward when accuracy matters most; use a small length coefficient when inference cost matters and check accuracy per question category across several seeds; and treat the largest coefficients as a choice for cost-critical uses only. These conclusions rest on two tasks, one model for the sweep, two to three seeds per setting and single energy measurements per adapter, so the size of each effect, more than its direction, is still uncertain.</p>
+  <p style="max-width:90ch">Reinforcement learning with a verifiable reward and a small LoRA adapter made Nemotron 3.5 Lightning 30B both more accurate and much cheaper to run on two tasks with exact numeric answers. Most of the accuracy gain came from the correct/incorrect reward itself: with no length term, cricket accuracy rose from @@base_acc@@% to @@c0_acc@@% and GSM8K accuracy from @@gs_base_acc1@@% to @@gs_c0_acc@@%, answers that ran into the token limit almost disappeared, and answers became about half as long (@@c0_shorter@@% and @@gs_c0_tokred@@% shorter).</p>
+  <p style="max-width:90ch">Adding a length term to the reward is a trade, not a free gain. On cricket a small coefficient (c = 0.1, five seeds) kept mean accuracy within @@c01_gap@@ points of the best setting while cutting output tokens @@v_c01_base_ratio@@ times and energy per correct answer @@v_c01_efac@@ times against the base model. Larger coefficients cut tokens and energy further at a mean cost of @@c04_gap@@ points (c = 0.4, five seeds) and @@c10_gap@@ points (c = 1.0, three seeds), with more variation between seeds. Two adaptive schemes from the literature, re-implemented with untuned thresholds, ended close to fixed c = 0.4 with overlapping ranges.</p>
+  <p style="max-width:90ch">The length term also brought a failure that the training reward did not see. @@n_affected@@ of @@n_adapters@@ adapters, all trained with a length term, repeat their final answer; the evaluation server merges the copies and the answer is scored wrong. On GSM8K this took two of the six length-penalised runs to @@rp_q01_acc@@% and @@rp_q04_acc@@% in the harness, while the other four stayed at @@gs_len_clean_lo@@&ndash;@@gs_len_clean_hi@@% with @@gs_c01_clean_ratio@@ times (c = 0.1) and @@gs_c04_clean_ratio@@ times (c = 0.4) fewer tokens than the base model. If the doubled answers were counted as correct the two runs would be at about @@rp_q01_adj@@% and @@rp_q04_adj@@%, but that is an estimate, and a user would still see repeated text.</p>
+  <p style="max-width:90ch">For practical use the results suggest: train with plain correctness reward when accuracy matters most; use a small length coefficient when inference cost matters, make the reward reject repeated answers, and check raw outputs and accuracy per question category across several seeds; and treat the largest coefficients as a choice for cost-critical uses only. These conclusions rest on two tasks, one model for the sweep, three to five seeds per setting and single energy measurements per adapter, so the size of each effect, more than its direction, is still uncertain.</p>
   <h3>Value found in this research</h3>
   <ul>
-    <li><strong>The same GPU serves about three times as many answers.</strong> With the c = 0.1 adapter one GPU answered 14.6 cricket questions per second against 5.0 for the base model, at higher accuracy (99.4% against 86.4%). For a fixed workload that is roughly a third of the serving hardware. On GSM8K the same setting gave 21.2 against 11.0 answers per second.</li>
-    <li><strong>Energy per correct answer falls by a factor of 5 to 10.</strong> On cricket, a million correct answers cost about 95 kWh of GPU energy with the base model, about 19 kWh with c = 0.1 and about 10 kWh with c = 1.0. On GSM8K the figures are about 39, 14 and 10 kWh (base, c = 0.1, c = 0.4).</li>
-    <li><strong>Training pays for itself quickly.</strong> A c = 0.1 training run used about 16 kWh of GPU energy and saves about 76 mWh per correct cricket answer, so its energy is recovered after roughly 210,000 answers, about four hours of serving on a single GPU at the measured rate. This is an estimate from GPU energy only.</li>
-    <li><strong>Answers stop being lost.</strong> About one answer in ten on cricket and one in seventeen on GSM8K was cut off by the token limit before training and almost none after. That work was previously paid for and thrown away.</li>
-    <li><strong>The cheapest improvement needs no tuning.</strong> Plain correct/incorrect reward gave the largest and most repeatable accuracy gain. Teams that only want accuracy can skip the length term and its risks.</li>
+    <li><strong>The same GPU serves about three times as many answers.</strong> With the c = 0.1 adapters one GPU answered @@c01_aps1@@ cricket questions per second against @@base_aps@@ for the base model (@@v_aps_x@@ times), at higher accuracy (@@c01_acc1@@% against @@base_acc@@%). For a fixed workload that is about @@v_hw_share@@% of the serving hardware. On GSM8K the same setting gave @@gs_c01_aps@@ against @@gs_base_aps@@ answers per second.</li>
+    <li><strong>Energy per correct answer falls by a factor of @@v_c01_efac@@ to @@v_c10_efac@@ on cricket.</strong> A million correct cricket answers cost about @@v_kwh_base@@ kWh of GPU energy with the base model, about @@v_kwh_c01@@ kWh with c = 0.1 and about @@v_kwh_c10@@ kWh with c = 1.0. On GSM8K the figures are about @@v_gkwh_base@@, @@v_gkwh_c01@@ and @@v_gkwh_c04@@ kWh (base, c = 0.1, c = 0.4; runs without answer repetition).</li>
+    <li><strong>Training pays for itself quickly.</strong> A c = 0.1 training run used about @@v_kwh01@@ kWh of GPU energy (mean of the @@v_kwh01_n@@ runs) and saves about @@v_save@@ mWh per correct cricket answer, so its energy is recovered after roughly @@v_payback@@ answers, about @@v_payback_h@@ hours of serving on a single GPU at the measured rate. This is an estimate from GPU energy only.</li>
+    <li><strong>Answers stop being lost.</strong> About one answer in @@v_cut_ck@@ on cricket and one in @@v_cut_gs@@ on GSM8K was cut off by the token limit before training and almost none after. That work was previously paid for and thrown away.</li>
+    <li><strong>The cheapest improvement needs no tuning.</strong> Plain correct/incorrect reward gave the largest and most repeatable accuracy gain. Teams that only want accuracy can skip the length term and its risks, including answer repetition, which appeared in none of the c = 0 runs.</li>
     <li><strong>The cost of going further is now known.</strong> The measured curve shows what each step toward shorter answers costs in accuracy and stability, so the coefficient can be chosen for a given budget instead of guessed.</li>
     <li><strong>A cheap asset to deploy.</strong> The result is a 95 MB adapter that loads on top of the unchanged base model in vLLM or PEFT, so one copy of the base model can serve several adapters tuned to different cost targets.</li>
     <li><strong>A reusable way to measure.</strong> One harness now reports accuracy, tokens, cut-offs, throughput and energy for any model and adapter, and the training logs show where the training system loses time. Both carry over to other tasks with checkable answers.</li>
@@ -1512,7 +2060,7 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   <p class="note" style="max-width:90ch">The per-million and break-even figures are scaled from single evaluation runs of 2,400 or 5,276 answers on one GPU at 64 concurrent requests; they include idle power and exclude CPU, cooling and other system power.</p>
 </section>
 
-<footer>Generated by <code>build_report.py</code> from <code>data/sweep_raw.txt</code>. Sweep numbers are computed from that file; set-up facts, earlier runs and the list of published work are recorded in the builder.</footer>
+<footer>Generated by <code>build_report.py</code> from the files in <code>data/</code>. Run numbers are computed from those files; set-up facts, earlier runs and the list of published work are recorded in the builder.</footer>
 </main>
 <div id="tip" role="tooltip"></div>
 
@@ -1523,10 +2071,37 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
 var D = JSON.parse(document.getElementById('data').textContent);
 var NS = 'http://www.w3.org/2000/svg';
 var CK = {'0':'c0','0.1':'c01','0.4':'c04','1.0':'c10'};
-var SHAPE = {'0':'circle','0.1':'square','0.4':'triangle','1.0':'diamond','base':'plus','orig':'triangle'};
+var SHAPE = {'0':'circle','0.1':'square','0.4':'triangle','1.0':'diamond','base':'plus','orig':'triangle','gated':'diamond','lagr':'circle'};
 var TYPE_LABEL = {overall:'Overall',run_rate:'Run rate',chase_rate:'Chase rate',milestone:'Milestone'};
+/* settings: the fixed coefficients plus the two adaptive baselines */
+var SETS=['0','0.1','0.4','1.0','gated','lagr'];
+var SETCLS={'0':'c0','0.1':'c01','0.4':'c04','1.0':'c10','gated':'gated','lagr':'lagr'};
+var SETNAME={'0':'c = 0','0.1':'c = 0.1','0.4':'c = 0.4','1.0':'c = 1.0','gated':'accuracy-gated 0.4','lagr':'target-length controller'};
+var SETSHORT={'0':'c = 0','0.1':'c = 0.1','0.4':'c = 0.4','1.0':'c = 1.0','gated':'gated','lagr':'target'};
+/* the per-step and per-minute data is embedded once, keyed by run name */
+[D.sweep,D.ck,D.bl.gated,D.bl.lagr,D.G.runs,D.G.ev,D.G.bl].forEach(function(L){ L.forEach(function(r){ var t=D.tel[r.run]; if(t){ r.st=t.st; r.gpu=t.gpu; r.gs=t.gs; } }); });
+var CKALL=D.ck.concat(D.bl.gated,D.bl.lagr), GSALL=D.G.ev.concat(D.G.bl);
+function taskName(r){ return r.task==='gsm8k'?'GSM8K':'Cricket'; }
+function runOptions(sel,runs){
+  [['cricket','fixed','Cricket, fixed coefficient'],['cricket','gated','Cricket, accuracy-gated 0.4'],['cricket','lagr','Cricket, target-length controller'],
+   ['gsm8k','fixed','GSM8K, fixed coefficient'],['gsm8k','gated','GSM8K, accuracy-gated 0.4'],['gsm8k','lagr','GSM8K, target-length controller']].forEach(function(g){
+    var og=null;
+    runs.forEach(function(r,i){ if(r.task!==g[0]||r.kind!==g[1]) return; if(!og){ og=document.createElement('optgroup'); og.label=g[2]; sel.appendChild(og); }
+      el('option',{value:i},og,r.run+(r.kind==='fixed'?' (c = '+r.c+', seed '+r.seed+')':' (seed '+r.seed+')')); });
+  });
+}
 
-function fmt(x,d){ return (x==null||!isFinite(x)) ? 'n/a' : x.toLocaleString('en-US',{minimumFractionDigits:d||0,maximumFractionDigits:d||0}); }
+/* Round like the builder (Python): exact ties such as 95.125 go to the even digit, so that a number in a
+   chart, table or tooltip always matches the same number in the text. */
+function pyRound(x,d){
+  var a=Math.abs(x), s=a.toFixed(20), i=s.indexOf('.'), v=+a.toFixed(d);
+  if(/^50*$/.test(s.slice(i+1+d))){
+    var cut=d?s.slice(0,i+1+d):s.slice(0,i), last=+cut.charAt(cut.length-1);
+    v=+cut+(last%2?Math.pow(10,-d):0); v=+v.toFixed(d);
+  }
+  return x<0?-v:v;
+}
+function fmt(x,d){ d=d||0; return (x==null||!isFinite(x)) ? 'n/a' : pyRound(x,d).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}); }
 function el(tag,attrs,parent,text){
   var e=document.createElement(tag); if(attrs) for(var k in attrs) e.setAttribute(k,attrs[k]);
   if(text!=null) e.textContent=text; if(parent) parent.appendChild(e); return e;
@@ -1611,6 +2186,21 @@ function evalRows(s,en){
   return r;
 }
 
+/* ---------- answer repetition helpers ---------- */
+function repRows(r){
+  if(!r.doubled) return [['Doubled answers','0 of '+fmt(r.wrong,0)+' wrong']];
+  return [['Doubled answers',fmt(r.doubled,0)+' of '+fmt(r.wrong,0)+' wrong'],['If doubled counted (estimate)',fmt(r.adj,2)+'%']];
+}
+/* hollow marker at the estimate, joined to the harness score by a dashed line */
+function adjMark(svg,x,y0,y1,shape,cls,rad,r,dim){
+  var g=S('g',{'class':'cv-'+cls},svg);
+  if(dim) g.setAttribute('opacity','0.45');
+  S('line',{x1:x,x2:x,y1:y0,y2:y1,'class':'adjl'},g);
+  var p=S('path',{d:shapePath(shape,x,y1,rad),'class':'adjm pt',tabindex:'0','aria-label':r.run+': '+fmt(r.adj,2)+'% if doubled answers were counted as correct (estimate)'},g);
+  bindTip(p,function(){ return tipRows(r.run+' (estimate)',[['If doubled counted as correct',fmt(r.adj,2)+'%'],['Harness accuracy',fmt(r.sum.overall.acc,2)+'%'],
+    ['Doubled answers',fmt(r.doubled,0)+' of '+fmt(r.wrong,0)+' wrong'],['Note','computed from counts, not measured']]); });
+}
+
 /* ---------- 2. scatter ---------- */
 var scHidden={}, scMeans=false;
 var SC_KEYS=[['base','Base model (2 evaluations)'],['0','c = 0'],['0.1','c = 0.1'],['0.4','c = 0.4'],['1.0','c = 1.0'],['orig','100-step run, c = 0.4 (2 evaluations)']];
@@ -1649,8 +2239,9 @@ function drawScatter(){
   }
   D.coefs.forEach(function(c){
     if(scHidden[c]) return;
-    D.sweep.filter(function(r){return r.c===c;}).forEach(function(r){
-      point(c,CK[c],r.sum,r.en,r.run,[['Coefficient / seed','c = '+c+' / '+r.seed]],false,scMeans);
+    D.ck.filter(function(q){return q.c===c;}).forEach(function(q){
+      if(q.doubled) adjMark(f.svg,x(q.sum.overall.tok),y(q.sum.overall.acc),y(q.adj),SHAPE[c],CK[c],r,q,scMeans);
+      point(c,CK[c],q.sum,q.en,q.run,[['Coefficient / seed','c = '+c+' / '+q.seed]].concat(repRows(q)),false,scMeans);
     });
   });
   if(scMeans) D.coefs.forEach(function(c){
@@ -1658,8 +2249,8 @@ function drawScatter(){
     var s=D.coef[c], cx=x(s.tok.mean), cy=y(s.acc.mean), g=S('g',{'class':'cv-'+CK[c]},f.svg), cap=4;
     S('path',{'class':'whisk strokec',d:'M'+x(s.tok.min)+','+cy+'H'+x(s.tok.max)+'M'+x(s.tok.min)+','+(cy-cap)+'v'+(2*cap)+'M'+x(s.tok.max)+','+(cy-cap)+'v'+(2*cap)+
       'M'+cx+','+y(s.acc.min)+'V'+y(s.acc.max)+'M'+(cx-cap)+','+y(s.acc.min)+'h'+(2*cap)+'M'+(cx-cap)+','+y(s.acc.max)+'h'+(2*cap)},g);
-    var p=S('path',{d:shapePath(SHAPE[c],cx,cy,r+3),'class':'pt ring fillc',tabindex:'0','aria-label':'Mean of 3 seeds, c = '+c+': '+fmt(s.acc.mean,2)+'% accuracy, '+fmt(s.tok.mean,0)+' tokens'},g);
-    bindTip(p,function(){ return tipRows('c = '+c+', mean of 3 seeds',[['Accuracy',fmt(s.acc.mean,2)+'%'],['Accuracy min–max',fmt(s.acc.min,2)+'–'+fmt(s.acc.max,2)+'%'],
+    var p=S('path',{d:shapePath(SHAPE[c],cx,cy,r+3),'class':'pt ring fillc',tabindex:'0','aria-label':'Mean of '+s.n+' seeds, c = '+c+': '+fmt(s.acc.mean,2)+'% accuracy, '+fmt(s.tok.mean,0)+' tokens'},g);
+    bindTip(p,function(){ return tipRows('c = '+c+', mean of '+s.n+' seeds',[['Accuracy',fmt(s.acc.mean,2)+'%'],['Accuracy min–max',fmt(s.acc.min,2)+'–'+fmt(s.acc.max,2)+'%'],
       ['Mean output tokens',fmt(s.tok.mean,0)],['Tokens min–max',fmt(s.tok.min,0)+'–'+fmt(s.tok.max,0)],['Energy per correct',fmt(s.mwh.mean,1)+' mWh']]); });
     S('text',{x:cx,y:y(s.acc.min)+17,'text-anchor':'middle','class':'dl'},f.svg,'c = '+c);
   });
@@ -1681,16 +2272,16 @@ function drawType(){
   S('text',{x:f.w-m.r-4,y:by+(D.base.types[t]>97?16:-6),'text-anchor':'end','class':'dl'},f.svg,'base model '+fmt(D.base.types[t],2)+'%');
   var off=Math.min(26,bw/5), r=f.narrow?5:6;
   D.coefs.forEach(function(c,i){
-    var cx=m.l+bw*(i+0.5), runs=D.sweep.filter(function(r){return r.c===c;});
+    var cx=m.l+bw*(i+0.5), runs=D.ck.filter(function(r){return r.c===c;}), off2=Math.min(off,bw*0.72/runs.length);
     var vals=runs.map(function(r){return r.sum[t].acc;}), mean=vals.reduce(function(a,b){return a+b;},0)/vals.length;
     S('text',{x:cx,y:f.h-m.b+19,'text-anchor':'middle'},f.svg,'c = '+c);
     var g=S('g',{'class':'cv-'+CK[c]},f.svg);
     S('line',{x1:cx-off*1.7,x2:cx+off*1.7,y1:y(mean),y2:y(mean),'class':'strokec','stroke-width':3,'stroke-linecap':'round',opacity:0.55},g);
     runs.forEach(function(run,j){
-      var p=S('path',{d:shapePath(SHAPE[c],cx+(j-1)*off,y(run.sum[t].acc),r),'class':'pt ring fillc',tabindex:'0',
+      var p=S('path',{d:shapePath(SHAPE[c],cx+(j-(runs.length-1)/2)*off2,y(run.sum[t].acc),r),'class':'pt ring fillc',tabindex:'0',
         'aria-label':run.run+', '+TYPE_LABEL[t]+': '+fmt(run.sum[t].acc,2)+'%'},g);
       bindTip(p,function(){ var o=run.sum[t]; return tipRows(run.run,[['Question type',TYPE_LABEL[t]],['Accuracy',fmt(o.acc,2)+'%'],
-        ['Mean output tokens',fmt(o.tok,0)],['Cut off at limit',fmt(o.trunc,2)+'%'],['Mean of 3 seeds',fmt(mean,2)+'%']]); });
+        ['Seed',run.seed],['Mean output tokens',fmt(o.tok,0)],['Cut off at limit',fmt(o.trunc,2)+'%'],['Mean of '+runs.length+' seeds',fmt(mean,2)+'%']]); });
     });
     S('text',{x:cx,y:Math.min(y(Math.min.apply(null,vals))+20,f.h-m.b-4),'text-anchor':'middle','class':'dl'},f.svg,fmt(mean,2)+'%');
   });
@@ -1698,7 +2289,7 @@ function drawType(){
 
 /* ---------- shared: line-chart panel (metric select + coefficient checkboxes) ---------- */
 var redraws=[];
-var ALLR=D.sweep.concat(D.G.runs);
+var ALLR=CKALL.concat(GSALL);
 var RM=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 var IX={}; D.ST.forEach(function(k,i){ IX[k]=i; });
 function $(id){ return document.getElementById(id); }
@@ -1713,10 +2304,12 @@ function segGroup(id,cb){
 }
 function curvePanel(P){
   var sel=$(P.id+'-sel'), host=$(P.id+'-checks'), show={};
-  (P.coefs||D.coefs).forEach(function(c){
+  var tsel=P.tasks?$(P.id+'-task'):null;
+  if(tsel) tsel.addEventListener('change',function(){ draw(); });
+  (P.groups||D.coefs).forEach(function(c){
     show[c]=true;
     var l=el('label',null,host), cb=el('input',{type:'checkbox'},l); cb.checked=true;
-    l.appendChild(swatch(c)); l.appendChild(document.createTextNode('c = '+c));
+    l.appendChild(swatch(c)); l.appendChild(document.createTextNode(SETSHORT[c]));
     cb.addEventListener('change',function(){ show[c]=cb.checked; draw(); });
   });
   function draw(){
@@ -1724,8 +2317,8 @@ function curvePanel(P){
     $(P.id+'-note').textContent=M.note;
     var f=frame($('ch-'+P.id),'Line chart of '+M.name+' against training step, one line per run',0.52,300,440);
     var m={l:66,r:18,t:14,b:46};
-    var all=(P.runs||D.sweep).map(function(r){ return {r:r,pts:M.get(r)}; });
-    var runs=all.filter(function(q){ return show[q.r.c]; });
+    var all=(tsel?P.tasks[tsel.value]:(P.runs||D.sweep)).map(function(r){ return {r:r,pts:M.get(r)}; });
+    var runs=all.filter(function(q){ return show[q.r.set]; });
     var x=lin(1,60,m.l,f.w-m.r), y, tk, fm;
     if(M.scale==='log'){ y=logs(M.dom[0],M.dom[1],f.h-m.b,m.t); tk=M.ticks; fm=function(v){return fmt(v,0);}; }
     else if(M.scale==='sym'){ var l0=lin(symlog(M.dom[0]),symlog(M.dom[1]),f.h-m.b,m.t); y=function(v){return l0(symlog(v));}; tk=M.ticks; fm=function(v){return String(v);}; }
@@ -1737,9 +2330,9 @@ function curvePanel(P){
     var paths=[];
     runs.forEach(function(q){
       var d=''; q.pts.forEach(function(p,i){ d+=(i?'L':'M')+x(p[0]).toFixed(1)+','+y(p[1]).toFixed(1); });
-      paths.push(S('path',{d:d,'class':'line strokec cv-'+CK[q.r.c]},f.svg));
+      paths.push(S('path',{d:d,'class':'line strokec cv-'+SETCLS[q.r.set]},f.svg));
     });
-    if(!runs.length){ S('text',{x:f.w/2,y:f.h/2,'text-anchor':'middle'},f.svg,'No coefficient selected'); return; }
+    if(!runs.length){ S('text',{x:f.w/2,y:f.h/2,'text-anchor':'middle'},f.svg,'No setting selected, or none of the selected settings was run on this task'); return; }
     var cross=S('line',{y1:m.t,y2:f.h-m.b,'class':'axis',visibility:'hidden'},f.svg);
     var dot=S('circle',{r:5,'class':'ring',visibility:'hidden'},f.svg);
     var hit=S('rect',{x:m.l,y:m.t,width:f.w-m.l-m.r,height:f.h-m.t-m.b,fill:'transparent'},f.svg);
@@ -1751,8 +2344,8 @@ function curvePanel(P){
       var q=runs[best], p=q.pts[step-1];
       paths.forEach(function(pa,i){ pa.setAttribute('opacity',i===best?1:0.25); pa.setAttribute('stroke-width',i===best?3:2); });
       cross.setAttribute('x1',x(step)); cross.setAttribute('x2',x(step)); cross.setAttribute('visibility','visible');
-      dot.setAttribute('cx',x(step)); dot.setAttribute('cy',y(p[1])); dot.setAttribute('class','ring fillc cv-'+CK[q.r.c]); dot.setAttribute('visibility','visible');
-      var rows=[['Coefficient / seed','c = '+q.r.c+' / '+q.r.seed],['Step',step],[M.name,fmt(p[1],M.d)+M.unit]];
+      dot.setAttribute('cx',x(step)); dot.setAttribute('cy',y(p[1])); dot.setAttribute('class','ring fillc cv-'+SETCLS[q.r.set]); dot.setAttribute('visibility','visible');
+      var rows=[['Setting / seed',SETNAME[q.r.set]+' / '+q.r.seed],['Step',step],[M.name,fmt(p[1],M.d)+M.unit]];
       if(q.r.st&&q.r.st[step-1][IX.warm]) rows.push(['Note',step===1?'first step (warm-up)':'first step after resume']);
       showTip(tipRows(q.r.run,rows),e.clientX,e.clientY);
     }
@@ -1766,7 +2359,7 @@ function trainCol(k){ return function(r){ return r.train.map(function(p){ return
 function stCol(k){ return function(r){ return r.st.map(function(p){ return [p[0],p[IX[k]]]; }); }; }
 
 /* ---------- 4. training curves ---------- */
-curvePanel({id:'train',metrics:{
+curvePanel({id:'train',runs:CKALL,groups:SETS,metrics:{
   '1':{label:'Average reward per step (0–1)',name:'Average reward',d:3,unit:'',dom:[0,1],td:1,get:trainCol(1),
        note:'Reward is not comparable across coefficients: it includes the length term, so the same answers score lower at a larger c. Compare coefficients on held-out accuracy instead.'},
   '2':{label:'Mean answer length (output tokens, log scale)',name:'Mean answer tokens',d:0,unit:' tokens',scale:'log',dom:[40,3000],ticks:[50,100,200,500,1000,2000],get:trainCol(2),
@@ -1776,7 +2369,7 @@ curvePanel({id:'train',metrics:{
 }});
 
 /* ---------- C. vLLM engines ---------- */
-curvePanel({id:'eng',metrics:{
+curvePanel({id:'eng',tasks:{c:CKALL,g:GSALL},groups:SETS,metrics:{
   busy:{label:'Busy share of the generation phase (%)',name:'Busy share',d:0,unit:'%',dom:[0,100],
         get:function(r){ return r.st.map(function(p){ return [p[0],p[IX.active]/(p[IX.active]+p[IX.idle])*100]; }); },
         note:'Mean active time divided by mean active plus mean idle time of the 16 vLLM engines during the generation phase of the step.'},
@@ -1786,7 +2379,7 @@ curvePanel({id:'eng',metrics:{
 }});
 
 /* ---------- D. training health ---------- */
-curvePanel({id:'health',metrics:{
+curvePanel({id:'health',tasks:{c:CKALL,g:GSALL},groups:SETS,metrics:{
   kl:{label:'Generation KL error (as logged)',name:'Generation KL error',d:4,unit:'',td:4,get:stCol('kl'),note:'Mismatch between the log-probabilities of the vLLM sampler and of the trainer for the sampled answers. Small and flat means the weight sync is working.'},
   loss:{label:'Loss (symmetric log scale)',name:'Loss',d:4,unit:'',scale:'sym',dom:[-0.1,200],ticks:[-0.1,0,0.1,1,10,100],get:stCol('loss'),
         note:'Loss per step on a symmetric log scale (linear near zero), because it spans from slightly negative values to above 100. Not comparable across coefficients.'}
@@ -1800,8 +2393,8 @@ function phaseOf(x){
 }
 (function(){
   var runSel=$('ph-run'), play=$('ph-play'), rng=$('ph-step'), out=$('ph-out'), bar=$('ph-bar'), leg=$('ph-leg'), info=$('ph-info');
-  ALLR.forEach(function(r,i){ el('option',{value:i},runSel,r.run+' (c = '+r.c+', seed '+r.seed+')'); });
-  runSel.value='9';
+  runOptions(runSel,ALLR);
+  runSel.value=String(ALLR.findIndex(function(r){ return r.run==='sweep-c1.0-s1'; }));
   var segs=[], vals=[], step=1, timer=null, cur=null, xs=null, mxT=1;
   PH.forEach(function(p){
     segs.push(el('i',{'class':'pv-'+p[0]},bar));
@@ -1855,19 +2448,20 @@ function phaseOf(x){
 
   /* per-coefficient share */
   var host=$('ph-sum'), rows=[], R='all';
-  D.coefs.forEach(function(c){
-    var row=el('div',{'class':'srow'},host); var sl=el('div',{'class':'sl'},row); el('span',{'class':'chip cv-'+CK[c]},sl); sl.appendChild(document.createTextNode('c = '+c));
-    var st=el('div',{'class':'stack',role:'img'},row), is=PH.map(function(q){ return el('i',{'class':'pv-'+q[0]},st); });
-    rows.push({c:c,is:is,st:st,tx:el('div',{'class':'st2'},row)});
+  D.tset.forEach(function(q){
+    var row=el('div',{'class':'srow'},host); var sl=el('div',{'class':'sl'},row); el('span',{'class':'chip cv-'+SETCLS[q.set]},sl);
+    sl.appendChild(document.createTextNode((q.task==='gsm8k'?'GSM8K':'Cricket')+', '+SETSHORT[q.set]+' ('+q.n+' runs)'));
+    var st=el('div',{'class':'stack',role:'img'},row), is=PH.map(function(z){ return el('i',{'class':'pv-'+z[0]},st); });
+    rows.push({q:q,c:(q.task==='gsm8k'?'GSM8K':'Cricket')+', '+SETSHORT[q.set],is:is,st:st,tx:el('div',{'class':'st2'},row)});
   });
   function upd(){
     rows.forEach(function(w){
-      var p=D.phase[w.c][R], sum=p.gen+p.refit+p.logp+p.train+p.misc;
+      var p=w.q.phase[R], sum=p.gen+p.refit+p.logp+p.train+p.misc;
       function pc(k){ return fmt(p[k]/sum*100,0)+'%'; }
       PH.forEach(function(q,i){ w.is[i].style.width=(p[q[0]]/sum*100)+'%'; w.is[i].title=q[1]+': '+fmt(p[q[0]],1)+' s ('+pc(q[0])+')'; });
       var t=fmt(p.total,1)+' s per step: generation '+pc('gen')+' ('+fmt(p.gen,1)+' s), refit '+pc('refit')+' ('+fmt(p.refit,1)+' s), log-probabilities '+pc('logp')+
         ', policy training '+pc('train')+', checkpointing and other '+pc('misc');
-      w.tx.textContent=t; w.st.setAttribute('aria-label','c = '+w.c+': '+t);
+      w.tx.textContent=t; w.st.setAttribute('aria-label',w.c+': '+t);
     });
   }
   segGroup('ph-seg',function(v){ R=v; upd(); });
@@ -1885,8 +2479,8 @@ function phaseOf(x){
            tmax:{i:5,label:'Temperature of the hottest GPU (°C)',name:'Hottest GPU',d:0,unit:' °C',max:40} };
   function gv(row,k){ var M=GM[k]; return row[M.i]*(M.k||1); }
   var tiles=$('gp-tiles');
-  D.coefs.forEach(function(c){
-    var g=D.gcoef[c], t=el('div',{'class':'gtile cv-'+CK[c]},tiles); el('h3',null,t,'Cricket, c = '+c+' (mean of 3 runs)');
+  D.tset.forEach(function(q){
+    var g=q.g, t=el('div',{'class':'gtile cv-'+SETCLS[q.set]},tiles); el('h3',null,t,(q.task==='gsm8k'?'GSM8K':'Cricket')+', '+SETSHORT[q.set]+' (mean of '+q.n+' runs)');
     var dl=el('dl',null,t);
     [['Mean utilisation',fmt(g.util,1)+'%'],['Utilisation once loaded',fmt(g.util_loaded,1)+'%'],
      ['Peak single-GPU memory',fmt(g.peak/1024,1)+' GiB ('+fmt(g.peak/D.memMiB*100,1)+'%)'],
@@ -1895,7 +2489,7 @@ function phaseOf(x){
      ['Job minutes per run',fmt(g.minutes,0)],['Highest temperature',fmt(g.tmax,0)+' °C']].forEach(function(q){ el('dt',null,dl,q[0]); el('dd',null,dl,q[1]); });
   });
   var runSel=$('gp-run'), metSel=$('gp-met'), play=$('gp-play'), rng=$('gp-min'), out=$('gp-out'), info=$('gp-info'), mh=$('gp-meters');
-  ALLR.forEach(function(r,i){ el('option',{value:i},runSel,r.run+' (c = '+r.c+', seed '+r.seed+')'); });
+  runOptions(runSel,ALLR);
   runSel.value='0';
   var MET=[['util','Utilisation'],['mem','Memory in use (mean)'],['peak','Highest single GPU'],['power','Power per GPU'],['step','Step time (estimated step)']];
   var meters=MET.map(function(q,i){
@@ -1950,7 +2544,7 @@ function phaseOf(x){
         S('line',{x1:x(sg.x0+t),x2:x(sg.x0+t),y1:f.h-m.b,y2:f.h-m.b+5,'class':'axis'},f.svg);
         S('text',{x:x(sg.x0+t),y:f.h-m.b+19,'text-anchor':'middle'},f.svg,t); }
       sg.rows.forEach(function(row,mi){ d+=(mi?'L':'M')+x(sg.x0+mi).toFixed(1)+','+y(gv(row,k)).toFixed(1); });
-      S('path',{d:d,'class':'line strokec cv-'+CK[r.c]},f.svg);
+      S('path',{d:d,'class':'line strokec cv-'+SETCLS[r.set]},f.svg);
       var short=x(sg.x0+n-1)-x(sg.x0)<150;
       S('text',{x:x(sg.x0),y:m.t-12,'class':'dl'},f.svg,(short?'':'job ')+sg.job+(short?'':(si>0?(sg.off==null?' (no steps logged)':' (resumed)'):(sg.state==='TIMEOUT'?' (hit time limit)':''))));
       if(si>0) S('line',{x1:x(sg.x0-GAP/2),x2:x(sg.x0-GAP/2),y1:m.t-8,y2:f.h-m.b,'class':'grid','stroke-dasharray':'3 3'},f.svg);
@@ -2053,7 +2647,7 @@ function phaseOf(x){
   function updFlow(){
     var p=D.phase[cSel.value][R];
     items.forEach(function(it){ it.tm.textContent=it.k?fmt(p[it.k],1)+' s ('+fmt(p[it.k]/p.total*100,0)+'% of the step)':'not timed separately'; });
-    note.textContent='Mean seconds over the three seeds of c = '+cSel.value+'; mean step time '+fmt(p.total,1)+' s. Checkpointing and time not covered by a logged phase add '+fmt(p.misc,1)+
+    note.textContent='Mean seconds over the '+D.coef[cSel.value].n+' cricket runs with fixed c = '+cSel.value+'; mean step time '+fmt(p.total,1)+' s. Checkpointing and time not covered by a logged phase add '+fmt(p.misc,1)+
       ' s. Of the refit, '+fmt(p.transfer,1)+' s is the weight transfer itself. Sampling the questions, verification and the reward are not timed separately in the training log.';
   }
   function tick(){
@@ -2078,7 +2672,7 @@ function phaseOf(x){
 /* ---------- GPU telemetry across runs ---------- */
 (function(){
   var CAP=D.memMiB/1024;
-  var RUNS=D.sweep.map(function(r){ return {r:r,task:'Cricket',tk:'c'}; }).concat(D.G.runs.map(function(r){ return {r:r,task:'GSM8K',tk:'g'}; }));
+  var RUNS=CKALL.map(function(r){ return {r:r,task:'Cricket',tk:'c'}; }).concat(GSALL.map(function(r){ return {r:r,task:'GSM8K',tk:'g'}; }));
   function jobsOf(r){ return r.jobs.join(', '); }
 
   /* 1. per-run bars */
@@ -2090,17 +2684,17 @@ function phaseOf(x){
            peak:{label:'Peak single-GPU memory (GiB)',d:1,unit:' GiB',get:function(g){return g.peak/1024;},cap:true,note:'Highest value on any single GPU in any minute of the run. The dashed line is the capacity of one GPU.'},
            minutes:{label:'Job minutes',d:0,unit:' min',get:function(g){return g.minutes;},note:'Minutes of GPU log over all jobs of the run.'} };
   var metSel=$('xb-met'), sortCb=$('xb-sort'), lg=$('xb-legend');
-  D.coefs.forEach(function(c){ var sp=el('span',{style:'display:inline-flex;align-items:center;gap:6px;font-size:.88rem;margin-right:10px'},lg); el('span',{'class':'chip cv-'+CK[c]},sp); sp.appendChild(document.createTextNode('c = '+c)); });
-  el('span',{style:'font-size:.88rem;color:var(--muted)'},lg,'filled: cricket; outlined: GSM8K');
+  SETS.forEach(function(c){ var sp=el('span',{style:'display:inline-flex;align-items:center;gap:6px;font-size:.88rem;margin-right:10px'},lg); el('span',{'class':'chip cv-'+SETCLS[c]},sp); sp.appendChild(document.createTextNode(SETNAME[c])); });
+  el('span',{style:'font-size:.88rem;color:var(--muted)'},lg,'filled: cricket; outlined: GSM8K; dashed outline: adaptive baseline');
   var st=null;
   function drawBars(){
-    var f=frame($('ch-xbars'),'Bar chart comparing one GPU metric across the 12 cricket runs and the 6 GSM8K runs',0.42,300,400);
+    var f=frame($('ch-xbars'),'Bar chart comparing one GPU metric across all cricket and GSM8K runs',0.42,300,400);
     var m={l:58,r:12,t:24,b:66}, ph=f.h-m.t-m.b;
     st={f:f,m:m,ph:ph,axis:S('g',null,f.svg),lab:S('g',null,f.svg),bars:[],vals:[]};
     S('line',{x1:m.l,x2:f.w-m.r,y1:f.h-m.b,y2:f.h-m.b,'class':'axis'},f.svg);
     RUNS.forEach(function(q){
-      var b=S('rect',{x:0,y:m.t,width:10,height:ph,'class':'xbar cv-'+CK[q.r.c]+(q.tk==='g'?' gsm':''),tabindex:'0'},f.svg);
-      bindTip(b,function(){ var M=XM[metSel.value], g=q.r.gs; return tipRows(q.r.run,[['Task',q.task],['Coefficient / seed','c = '+q.r.c+' / '+q.r.seed],[M.label,fmt(M.get(g),M.d)],
+      var b=S('rect',{x:0,y:m.t,width:10,height:ph,'class':'xbar cv-'+SETCLS[q.r.set]+(q.tk==='g'?' gsm':'')+(q.r.kind==='fixed'?'':' blb'),tabindex:'0'},f.svg);
+      bindTip(b,function(){ var M=XM[metSel.value], g=q.r.gs; return tipRows(q.r.run,[['Task',q.task],['Setting / seed',SETNAME[q.r.set]+' / '+q.r.seed],[M.label,fmt(M.get(g),M.d)],
         ['Job ids',jobsOf(q.r)],['Job minutes',g.minutes],['Energy',fmt(g.kwh,1)+' kWh'],['Power per GPU',fmt(g.power,0)+' W']]); });
       st.bars.push(b);
       st.vals.push(S('text',{x:0,y:0,'text-anchor':'middle','class':'dl xval',style:'font-size:10.5px'},f.svg,''));
@@ -2126,16 +2720,16 @@ function phaseOf(x){
     } else {
       var u=0, pos=[];
       RUNS.forEach(function(q,i){
-        if(i>0){ var pq=RUNS[i-1]; if(pq.tk!==q.tk) u+=1.5; else if(pq.r.c!==q.r.c) u+=0.5; }
+        if(i>0){ var pq=RUNS[i-1]; if(pq.tk!==q.tk) u+=1.5; else if(pq.r.set!==q.r.set) u+=0.5; }
         pos[i]=u; u+=1;
       });
       var slot=pw/u; RUNS.forEach(function(q,i){ xs[i]=m.l+slot*(pos[i]+0.5); });
       RUNS.forEach(function(q,i){
-        var g=groups[groups.length-1]; if(!g||g.tk!==q.tk||g.c!==q.r.c){ g={tk:q.tk,c:q.r.c,a:xs[i],b:xs[i]}; groups.push(g); } else g.b=xs[i];
-        var t=tasks[tasks.length-1]; if(!t||t.tk!==q.tk){ t={tk:q.tk,name:q.task,a:xs[i],b:xs[i]}; tasks.push(t); } else t.b=xs[i];
+        var g=groups[groups.length-1]; if(!g||g.tk!==q.tk||g.c!==q.r.set){ g={tk:q.tk,c:q.r.set,a:xs[i],b:xs[i]}; groups.push(g); } else g.b=xs[i];
+        var t=tasks[tasks.length-1]; if(!t||t.tk!==q.tk){ t={tk:q.tk,name:q.task,a:xs[i],b:xs[i],n:1}; tasks.push(t); } else { t.b=xs[i]; t.n+=1; }
       });
     }
-    var bw=Math.max(4,Math.min(34,slot*0.72)), showVals=slot>=36;
+    var bw=Math.max(3,Math.min(34,slot*0.72)), showVals=slot>=36;
     RUNS.forEach(function(q,i){
       var b=st.bars[i], v=vals[i];
       b.setAttribute('width',bw);
@@ -2143,15 +2737,16 @@ function phaseOf(x){
       b.setAttribute('aria-label',q.r.run+': '+fmt(v,M.d)+M.unit+'; jobs '+jobsOf(q.r));
       st.vals[i].textContent=showVals?fmt(v,M.d):'';
       st.vals[i].style.transform='translate('+xs[i].toFixed(1)+'px,'+(y(v)-5).toFixed(1)+'px)';
-      if(!sorted&&slot>=15) S('text',{x:xs[i],y:f.h-m.b+15,'text-anchor':'middle',style:'font-size:10.5px'},st.lab,'s'+q.r.seed);
+      if(!sorted&&slot>=17) S('text',{x:xs[i],y:f.h-m.b+15,'text-anchor':'middle',style:'font-size:10.5px'},st.lab,'s'+q.r.seed);
     });
     if(sorted){
       S('text',{x:(m.l+f.w-m.r)/2,y:f.h-m.b+30,'text-anchor':'middle','class':'axl'},st.lab,'Runs sorted by value, highest first (hover or focus a bar for the run)');
     } else {
-      groups.forEach(function(g){ S('text',{x:(g.a+g.b)/2,y:f.h-m.b+31,'text-anchor':'middle'},st.lab,(slot>=22?'c = ':'')+g.c); });
+      groups.forEach(function(g){ var fixed=g.c!=='gated'&&g.c!=='lagr';
+        S('text',{x:(g.a+g.b)/2,y:f.h-m.b+31,'text-anchor':'middle',style:'font-size:11px'},st.lab,fixed?((slot>=20?'c = ':'')+g.c):(slot>=14?SETSHORT[g.c]:(g.c==='gated'?'G':'T'))); });
       tasks.forEach(function(t){
         S('line',{x1:t.a-bw/2,x2:t.b+bw/2,y1:f.h-m.b+40,y2:f.h-m.b+40,'class':'axis'},st.lab);
-        S('text',{x:(t.a+t.b)/2,y:f.h-m.b+56,'text-anchor':'middle','class':'dl'},st.lab,t.name+(f.w<640?'':' ('+(t.tk==='c'?'12 runs, seeds s1–s3':'6 runs, seeds s1–s2')+')'));
+        S('text',{x:(t.a+t.b)/2,y:f.h-m.b+56,'text-anchor':'middle','class':'dl'},st.lab,t.name+(f.w<640?'':' ('+t.n+' runs)'));
       });
     }
     $('xb-note').textContent=M.note;
@@ -2163,9 +2758,9 @@ function phaseOf(x){
   var OM={ power:{i:3,k:1,label:'Power per GPU, mean of 16 (W)',d:0,unit:' W'}, util:{i:0,k:1,label:'GPU utilisation, mean of 16 GPUs (%)',d:1,unit:'%'},
            mem:{i:1,k:1/1024,label:'Memory in use per GPU, mean of 16 (GiB)',d:1,unit:' GiB',cap:true}, peak:{i:2,k:1/1024,label:'Highest single-GPU memory (GiB)',d:1,unit:' GiB',cap:true} };
   var taskSel=$('xo-task'), omSel=$('xo-met'), smooth=$('xo-smooth'), oshow={};
-  D.coefs.forEach(function(c){
+  SETS.forEach(function(c){
     oshow[c]=true; var l=el('label',null,$('xo-checks')), cb=el('input',{type:'checkbox'},l); cb.checked=true;
-    l.appendChild(swatch(c)); l.appendChild(document.createTextNode('c = '+c));
+    l.appendChild(swatch(c)); l.appendChild(document.createTextNode(SETSHORT[c]));
     cb.addEventListener('change',function(){ oshow[c]=cb.checked; drawOver(); });
   });
   function series(r,M,sm){
@@ -2182,7 +2777,7 @@ function phaseOf(x){
   }
   function drawOver(){
     var M=OM[omSel.value], tk=taskSel.value, sm=smooth.checked;
-    var all=RUNS.filter(function(q){ return q.tk===tk; }), vis=all.filter(function(q){ return oshow[q.r.c]; });
+    var all=RUNS.filter(function(q){ return q.tk===tk; }), vis=all.filter(function(q){ return oshow[q.r.set]; });
     var f=frame($('ch-xover'),'Line chart of '+M.label+' per minute of job time, one line per run',0.48,300,440);
     var m={l:58,r:18,t:14,b:46}, n=1, mx=0;
     var ser=vis.map(function(q){ return {q:q,pts:series(q.r,M,sm)}; });
@@ -2194,10 +2789,10 @@ function phaseOf(x){
     xAxis(f,m,x,tk2,function(v){return v;},'Minutes of job time (gaps between jobs removed)');
     if(M.cap){ S('line',{x1:m.l,x2:f.w-m.r,y1:y(CAP),y2:y(CAP),'class':'ref'},f.svg);
       S('text',{x:f.w-m.r-4,y:y(CAP)+15,'text-anchor':'end','class':'dl'},f.svg,'capacity of one GPU '+fmt(CAP,1)+' GiB'); }
-    if(!ser.length){ S('text',{x:f.w/2,y:f.h/2,'text-anchor':'middle'},f.svg,'No coefficient selected'); return; }
+    if(!ser.length){ S('text',{x:f.w/2,y:f.h/2,'text-anchor':'middle'},f.svg,'No setting selected'); return; }
     var paths=ser.map(function(sr){
       var d=''; sr.pts.forEach(function(p,i){ d+=(i===0||p.start?'M':'L')+x(i).toFixed(1)+','+y(Math.min(p.v,mx)).toFixed(1); });
-      return S('path',{d:d,'class':'line strokec cv-'+CK[sr.q.r.c],'stroke-width':1.6},f.svg);
+      return S('path',{d:d,'class':'line strokec cv-'+SETCLS[sr.q.r.set],'stroke-width':1.6},f.svg);
     });
     var cross=S('line',{y1:m.t,y2:f.h-m.b,stroke:'var(--ink)','stroke-width':1.2,visibility:'hidden'},f.svg);
     var hit=S('rect',{x:m.l,y:m.t,width:f.w-m.l-m.r,height:f.h-m.t-m.b,fill:'transparent'},f.svg);
@@ -2218,7 +2813,7 @@ function phaseOf(x){
   maxP=niceMax(maxP);
   var sx=lin(0,maxN-1,1,VW-1), sy=lin(0,maxP,VH-1,2);
   RUNS.forEach(function(q){
-    var cell=el('div',{'class':'xcell cv-'+CK[q.r.c]},grid), hd=el('div',{'class':'hd'},cell);
+    var cell=el('div',{'class':'xcell cv-'+SETCLS[q.r.set]},grid), hd=el('div',{'class':'hd'},cell);
     el('span',{'class':'chip'},hd); hd.appendChild(document.createTextNode(q.r.run)); hd.title=q.r.run+' (jobs '+jobsOf(q.r)+')';
     var sv=S('svg',{viewBox:'0 0 '+VW+' '+VH,role:'img','aria-label':'Power per GPU over job time for '+q.r.run+': mean '+fmt(q.r.gs.power,0)+' W over '+q.r.gs.minutes+' minutes'},cell);
     [0,maxP/2,maxP].forEach(function(v){ S('line',{x1:0,x2:VW,y1:sy(v),y2:sy(v),'class':'grid'},sv); });
@@ -2252,7 +2847,7 @@ function phaseOf(x){
 var enSel=document.getElementById('en-sel');
 var EN={ mwh:{label:'Energy per correct answer (mWh)',d:1,unit:' mWh'}, aps:{label:'Answers per second',d:1,unit:' /s'}, power:{label:'Average GPU power (W)',d:0,unit:' W'} };
 enSel.addEventListener('change',drawEnergy);
-function drawEnergy(){ energyBars('ch-energy',enSel.value,{coefs:D.coefs,coef:D.coef,runs:D.sweep,baseEn:D.base.en,n:3}); }
+function drawEnergy(){ energyBars('ch-energy',enSel.value,{coefs:D.coefs,coef:D.coef,runs:D.ck,baseEn:D.base.en}); }
 function energyBars(hostId,k,src){
   var M=EN[k], nc=src.coefs.length;
   var f=frame(document.getElementById(hostId),'Bar chart of '+M.label+' by length coefficient with the base model as a reference line',0.5,280,400);
@@ -2267,9 +2862,9 @@ function energyBars(hostId,k,src){
   }
   src.coefs.forEach(function(c,i){
     var s=src.coef[c][k], cx=m.l+bw*(i+0.5), y0=y(0), y1=y(s.mean), g=S('g',{'class':'cv-'+CK[c]},f.svg), rr=Math.min(4,(y0-y1)/2);
-    var bar=S('path',{'class':'fillc pt',tabindex:'0','aria-label':'c = '+c+', mean of '+src.n+' seeds: '+fmt(s.mean,M.d)+M.unit,
+    var bar=S('path',{'class':'fillc pt',tabindex:'0','aria-label':'c = '+c+', mean of '+src.coef[c].n+' seeds: '+fmt(s.mean,M.d)+M.unit,
       d:'M'+(cx-w/2)+','+y0+'V'+(y1+rr)+'q0,'+(-rr)+' '+rr+','+(-rr)+'H'+(cx+w/2-rr)+'q'+rr+',0 '+rr+','+rr+'V'+y0+'z'},g);
-    bindTip(bar,function(){ return tipRows('c = '+c+', mean of '+src.n+' seeds',[[M.label,fmt(s.mean,M.d)],['Min–max',fmt(s.min,M.d)+'–'+fmt(s.max,M.d)],
+    bindTip(bar,function(){ return tipRows('c = '+c+', mean of '+src.coef[c].n+' seeds',[[M.label,fmt(s.mean,M.d)],['Min–max',fmt(s.min,M.d)+'–'+fmt(s.max,M.d)],
       ['Base model',fmt(src.baseEn[k],M.d)],['Relative to base',fmt(s.mean/src.baseEn[k],2)+'×']]); });
     S('text',{x:cx,y:f.h-m.b+19,'text-anchor':'middle'},f.svg,'c = '+c);
     var runs=src.runs.filter(function(r){return r.c===c;}), top=y1;
@@ -2343,7 +2938,7 @@ document.getElementById('ar-seg').addEventListener('click',function(e){
       fmt(r.acc0,2)+'% → '+fmt(r.acc1,2)+'%',fmt(r.tok0,0)+' → '+fmt(r.tok1,0),r.scorer);
   });
   var per=D.totals.train_gpu_h/D.sweep.length, a=D.coefs.map(function(c){return D.coef[c].acc.mean;}), t=D.coefs.map(function(c){return D.coef[c].tok.mean;});
-  row('NeMo RL (GRPO), 60 steps, this sweep (mean of 12 runs)','Nemotron-3.5-Lightning-30B-A3B','16 × '+fmt(per/16,2)+' h',per,fmt(per,1),
+  row('NeMo RL (GRPO), 60 steps, this sweep (GPU-hours: mean of the first 12 runs)','Nemotron-3.5-Lightning-30B-A3B','16 × '+fmt(per/16,2)+' h',per,fmt(per,1),
     fmt(D.base.acc,2)+'% → '+fmt(Math.min.apply(null,a),2)+'–'+fmt(Math.max.apply(null,a),2)+'%',
     fmt(D.base.tok,0)+' → '+fmt(Math.min.apply(null,t),0)+'–'+fmt(Math.max.apply(null,t),0),'NeMo Gym');
 })();
@@ -2361,7 +2956,9 @@ document.getElementById('ar-seg').addEventListener('click',function(e){
     ['Milestone %',function(r){return r.sum.milestone.acc;},2],
     ['Answers/s',function(r){return r.en.aps;},1],
     ['GPU power W',function(r){return r.en.power;},0],
-    ['mWh/correct',function(r){return r.en.mwh;},1]
+    ['mWh/correct',function(r){return r.en.mwh;},1],
+    ['Doubled',function(r){return r.doubled;},0],
+    ['If doubled counted %',function(r){return r.adj;},2]
   ];
   var head=document.querySelector('#tb-runs thead tr'), body=document.querySelector('#tb-runs tbody'), sortCol=-1, dir=1, ths=[];
   cols.forEach(function(c,i){
@@ -2371,7 +2968,7 @@ document.getElementById('ar-seg').addEventListener('click',function(e){
     ths.push(th);
   });
   function render(){
-    var rows=D.sweep.slice();
+    var rows=D.ck.slice();
     if(sortCol>=0) rows.sort(function(a,b){ var d=cols[sortCol][1](a)-cols[sortCol][1](b); return d?d*dir:(+a.c-+b.c)||(a.seed-b.seed); });
     ths.forEach(function(th,i){ th.setAttribute('aria-sort',i===sortCol?(dir>0?'ascending':'descending'):'none');
       th.querySelector('.ar').textContent=i===sortCol?(dir>0?'▲':'▼'):''; });
@@ -2398,12 +2995,14 @@ var G=D.G, gHidden={}, gMeans=false;
     b.addEventListener('click',function(){ gHidden[q[0]]=!gHidden[q[0]]; b.setAttribute('aria-pressed',gHidden[q[0]]?'false':'true'); drawGScatter(); });
   });
   $('gs-means').addEventListener('change',function(e){ gMeans=e.target.checked; drawGScatter(); });
+  $('gs-zoom').addEventListener('change',drawGScatter);
 })();
 function drawGScatter(){
   var f=frame($('ch-gscatter'),'Scatter plot of GSM8K test accuracy against mean output tokens for each run',0.5,280,420);
   var m={l:58,r:18,t:14,b:46};
-  var x=logs(60,1100,m.l,f.w-m.r), y=lin(91,97,f.h-m.b,m.t), r=f.narrow?5:6, bo=G.base.sum.overall;
-  yAxis(f,m,y,[91,92,93,94,95,96,97],function(t){return t+'%';},'Test accuracy (%)');
+  var zoom=$('gs-zoom').checked, ylo=zoom?91:45, yhi=zoom?97:100;
+  var x=logs(60,1100,m.l,f.w-m.r), y=lin(ylo,yhi+(zoom?0:1.5),f.h-m.b,m.t), r=f.narrow?5:6, bo=G.base.sum.overall;
+  yAxis(f,m,y,zoom?[91,92,93,94,95,96,97]:[50,60,70,80,90,100],function(t){return t+'%';},'Test accuracy (%)');
   xAxis(f,m,x,f.narrow?[100,200,500,1000]:[70,100,200,300,500,700,1000],function(t){return fmt(t,0);},'Mean output tokens per answer (log scale)');
   function rows(o,en){ return [['Accuracy',fmt(o.acc,2)+'%'],['Gain over base',(o.acc-bo.acc>=0?'+':'')+fmt(o.acc-bo.acc,2)+' points'],['Mean output tokens',fmt(o.tok,0)],
     ['Cut off at limit',fmt(o.trunc,2)+'%'],['Answers per second',fmt(en.aps,1)],['Energy per correct',fmt(en.mwh,1)+' mWh']]; }
@@ -2419,23 +3018,29 @@ function drawGScatter(){
   }
   G.coefs.forEach(function(c){
     if(gHidden[c]) return;
-    G.runs.filter(function(q){return q.c===c;}).forEach(function(q){ point(c,CK[c],q.sum.overall,q.en,q.run,[['Coefficient / seed','c = '+c+' / '+q.seed]],gMeans); });
+    G.ev.filter(function(q){return q.c===c;}).forEach(function(q){
+      var o=q.sum.overall, inside=o.acc>=ylo;
+      if(q.doubled) adjMark(f.svg,x(o.tok),inside?y(o.acc):f.h-m.b,y(q.adj),SHAPE[c],CK[c],r,q,gMeans);
+      if(inside) point(c,CK[c],o,q.en,q.run,[['Coefficient / seed','c = '+c+' / '+q.seed]].concat(repRows(q)),gMeans);
+    });
   });
   if(gMeans) G.coefs.forEach(function(c){
     if(gHidden[c]) return;
-    var s=G.coef[c], cx=x(s.tok.mean), cy=y(s.acc.mean), g=S('g',{'class':'cv-'+CK[c]},f.svg), cap=4;
+    var s=G.coef[c], cx=x(s.tok.mean), cy=y(Math.max(ylo,s.acc.mean)), g=S('g',{'class':'cv-'+CK[c]},f.svg), cap=4;
+    function yc(v){ return y(Math.max(ylo,v)); }
+    if(s.n_doubled){ S('line',{x1:cx,x2:cx,y1:cy,y2:y(s.adj.mean),'class':'adjl'},g); S('path',{d:shapePath(SHAPE[c],cx,y(s.adj.mean),r+3),'class':'adjm'},g); }
     S('path',{'class':'whisk strokec',d:'M'+x(s.tok.min)+','+cy+'H'+x(s.tok.max)+'M'+x(s.tok.min)+','+(cy-cap)+'v'+(2*cap)+'M'+x(s.tok.max)+','+(cy-cap)+'v'+(2*cap)+
-      'M'+cx+','+y(s.acc.min)+'V'+y(s.acc.max)+'M'+(cx-cap)+','+y(s.acc.min)+'h'+(2*cap)+'M'+(cx-cap)+','+y(s.acc.max)+'h'+(2*cap)},g);
-    var p=S('path',{d:shapePath(SHAPE[c],cx,cy,r+3),'class':'pt ring fillc',tabindex:'0','aria-label':'Mean of 2 seeds, c = '+c+': '+fmt(s.acc.mean,2)+'% accuracy, '+fmt(s.tok.mean,0)+' tokens'},g);
-    bindTip(p,function(){ return tipRows('c = '+c+', mean of 2 seeds',[['Accuracy',fmt(s.acc.mean,2)+'%'],['Accuracy min–max',fmt(s.acc.min,2)+'–'+fmt(s.acc.max,2)+'%'],
+      'M'+cx+','+yc(s.acc.min)+'V'+yc(s.acc.max)+'M'+(cx-cap)+','+yc(s.acc.min)+'h'+(2*cap)+'M'+(cx-cap)+','+yc(s.acc.max)+'h'+(2*cap)},g);
+    var p=S('path',{d:shapePath(SHAPE[c],cx,cy,r+3),'class':'pt ring fillc',tabindex:'0','aria-label':'Mean of '+s.n+' seeds (harness), c = '+c+': '+fmt(s.acc.mean,2)+'% accuracy, '+fmt(s.tok.mean,0)+' tokens'},g);
+    bindTip(p,function(){ return tipRows('c = '+c+', mean of '+s.n+' seeds',[['Accuracy (harness)',fmt(s.acc.mean,2)+'%'],['If doubled counted (estimate)',fmt(s.adj.mean,2)+'%'],['Accuracy min–max',fmt(s.acc.min,2)+'–'+fmt(s.acc.max,2)+'%'],
       ['Mean output tokens',fmt(s.tok.mean,0)],['Tokens min–max',fmt(s.tok.min,0)+'–'+fmt(s.tok.max,0)],['Energy per correct',fmt(s.mwh.mean,1)+' mWh']]); });
-    S('text',{x:cx,y:y(s.acc.min)+19,'text-anchor':'middle','class':'dl'},f.svg,'c = '+c);
+    S('text',{x:cx,y:Math.min(yc(s.acc.min)+19,f.h-m.b-4),'text-anchor':'middle','class':'dl'},f.svg,'c = '+c);
   });
 }
 var genSel=$('gen-sel');
-function drawGEnergy(){ energyBars('ch-genergy',genSel.value,{coefs:G.coefs,coef:G.coef,runs:G.runs,baseEn:G.base.en,n:2}); }
+function drawGEnergy(){ energyBars('ch-genergy',genSel.value,{coefs:G.coefs,coef:G.coef,runs:G.ev,baseEn:G.base.en}); }
 genSel.addEventListener('change',drawGEnergy);
-curvePanel({id:'gtrain',runs:G.runs,coefs:G.coefs,metrics:{
+curvePanel({id:'gtrain',runs:GSALL,groups:['0','0.1','0.4','gated','lagr'],metrics:{
   '1':{label:'Average reward per step (0–1)',name:'Average reward',d:3,unit:'',dom:[0,1],td:1,get:trainCol(1),
        note:'Reward is not comparable across coefficients: it includes the length term. Compare coefficients on test accuracy instead.'},
   '2':{label:'Mean answer length (output tokens, log scale)',name:'Mean answer tokens',d:0,unit:' tokens',scale:'log',dom:[40,3000],ticks:[50,100,200,500,1000,2000],get:trainCol(2),
@@ -2445,14 +3050,14 @@ curvePanel({id:'gtrain',runs:G.runs,coefs:G.coefs,metrics:{
 }});
 (function(){
   var tb=document.querySelector('#tb-gsm tbody'), bo=G.base.sum.overall;
-  function row(run,c,seed,o,en){
+  function row(run,c,seed,o,en,q){
     var tr=el('tr',null,tb), td=el('td',{'class':'l'},tr);
     el('span',{'class':'chip cv-'+(c==null?'base':CK[c])},td); td.appendChild(document.createTextNode(run));
-    [c==null?'–':c, seed==null?'–':seed, fmt(o.acc,2), c==null?'–':((o.acc-bo.acc>=0?'+':'')+fmt(o.acc-bo.acc,2)), fmt(o.tok,0), fmt(o.trunc,2), fmt(en.aps,1), fmt(en.power,0), fmt(en.mwh,1)]
+    [c==null?'–':c, seed==null?'–':seed, fmt(o.acc,2), q?fmt(q.doubled,0)+' of '+fmt(q.wrong,0):'0', q?fmt(q.adj,2):fmt(o.acc,2), c==null?'–':((o.acc-bo.acc>=0?'+':'')+fmt(o.acc-bo.acc,2)), fmt(o.tok,0), fmt(o.trunc,2), fmt(en.aps,1), fmt(en.power,0), fmt(en.mwh,1)]
       .forEach(function(v){ el('td',null,tr,v); });
   }
   row('gsm8k-base (no training)',null,null,bo,G.base.en);
-  G.runs.forEach(function(q){ row(q.run,q.c,q.seed,q.sum.overall,q.en); });
+  G.ev.forEach(function(q){ row(q.run,q.c,q.seed,q.sum.overall,q.en,q); });
 
   /* cricket and GSM8K on the same axes */
   var CM={ gain:{d:2,unit:' points',pre:'+',note:'Accuracy of the tuned adapters (mean of seeds) minus the accuracy of the task’s base model, in percentage points.'},
@@ -2463,7 +3068,7 @@ curvePanel({id:'gtrain',runs:G.runs,coefs:G.coefs,metrics:{
     var row=el('div',{'class':'m'},host), left=el('div',null,row), nm=el('div',{'class':'nm'},left);
     el('span',{'class':'chip cv-'+CK[c]},nm); nm.appendChild(document.createTextNode('c = '+c));
     var right=el('div',null,row);
-    [['cricket','Cricket','t1'],['gsm8k','GSM8K','t2']].forEach(function(t){
+    [['cricket','Cricket','t1'],['gsm8k','GSM8K harness','t2'],['gsm8k_adj','GSM8K estimate','t3']].forEach(function(t){
       var br=el('div',{'class':'brow t cv-'+t[2]},right); el('span',{'class':'lab'},br,t[1]);
       var trk=el('div',{'class':'trk'},br);
       rows.push({c:c,task:t[0],name:t[1],br:br,bar:el('div',{'class':'bar'},trk),val:el('span',{'class':'val'},br)});
@@ -2475,7 +3080,7 @@ curvePanel({id:'gtrain',runs:G.runs,coefs:G.coefs,metrics:{
     rows.forEach(function(w){
       var v=G.cmp[w.task][w.c];
       w.bar.style.width=v?Math.max(0,v[cm]/mx*100)+'%':'0';
-      w.val.textContent=v?M.pre+fmt(v[cm],M.d)+M.unit:'not run';
+      w.val.textContent=v?(M.pre&&v[cm]<0?'−':M.pre)+fmt(Math.abs(v[cm]),M.d)+M.unit:'not run';
       w.br.setAttribute('aria-label',w.name+', c = '+w.c+': '+w.val.textContent);
     });
     $('cmp-note').textContent=M.note;
@@ -2484,8 +3089,156 @@ curvePanel({id:'gtrain',runs:G.runs,coefs:G.coefs,metrics:{
   upd();
 })();
 
+/* ---------- adaptive baselines ---------- */
+var BG=[['0.1','Fixed c = 0.1','fixed01',CK['0.1']],['0.4','Fixed c = 0.4','fixed04',CK['0.4']],['gated','Accuracy-gated 0.4','gated','gated'],['lagr','Target-length controller','lagr','lagr']];
+function blRuns(key){ return key==='gated'||key==='lagr'?D.bl[key]:D.ck.filter(function(r){ return r.c===key; }); }
+var bHidden={}, bMeans=false;
+(function(){
+  var lg=$('bs-legend');
+  BG.forEach(function(q){
+    var b=el('button',{type:'button','aria-pressed':'true'},lg);
+    b.appendChild(swatch(q[0])); b.appendChild(document.createTextNode(q[1]+' ('+blRuns(q[0]).length+' seeds)'));
+    b.addEventListener('click',function(){ bHidden[q[0]]=!bHidden[q[0]]; b.setAttribute('aria-pressed',bHidden[q[0]]?'false':'true'); drawBScatter(); });
+  });
+  $('bs-means').addEventListener('change',function(e){ bMeans=e.target.checked; drawBScatter(); });
+})();
+function drawBScatter(){
+  var f=frame($('ch-bscatter'),'Scatter plot of held-out cricket accuracy against mean output tokens for fixed coefficients 0.1 and 0.4 and the two adaptive baselines',0.5,300,430);
+  var m={l:58,r:18,t:14,b:46};
+  var x=logs(60,420,m.l,f.w-m.r), y=lin(94.5,100.3,f.h-m.b,m.t), r=f.narrow?5:6;
+  yAxis(f,m,y,[95,96,97,98,99,100],function(t){return t+'%';},'Held-out accuracy (%)');
+  xAxis(f,m,x,f.narrow?[70,100,200,400]:[70,100,150,200,300,400],function(t){return fmt(t,0);},'Mean output tokens per answer (log scale)');
+  BG.forEach(function(q){
+    if(bHidden[q[0]]) return;
+    blRuns(q[0]).forEach(function(run){
+      var o=run.sum.overall;
+      if(run.doubled) adjMark(f.svg,x(o.tok),y(o.acc),y(run.adj),SHAPE[q[0]],q[3],r,run,bMeans);
+      var p=S('path',{d:shapePath(SHAPE[q[0]],x(o.tok),y(o.acc),r),'class':'pt ring fillc cv-'+q[3],tabindex:'0','aria-label':run.run+' ('+q[1]+'): '+fmt(o.acc,2)+'% accuracy, '+fmt(o.tok,0)+' tokens'},f.svg);
+      if(bMeans) p.setAttribute('opacity','0.45');
+      bindTip(p,function(){ return tipRows(run.run,[['Method',q[1]],['Seed',run.seed],['Accuracy (harness)',fmt(o.acc,2)+'%'],['Mean output tokens',fmt(o.tok,0)],
+        ['Answers per second',fmt(run.en.aps,1)],['Energy per correct',fmt(run.en.mwh,1)+' mWh']].concat(repRows(run))); });
+    });
+  });
+  if(bMeans) BG.forEach(function(q){
+    if(bHidden[q[0]]) return;
+    var s=D.blstat[q[2]], cx=x(s.tok.mean), cy=y(s.acc.mean), g=S('g',{'class':'cv-'+q[3]},f.svg), cap=4;
+    S('path',{'class':'whisk strokec',d:'M'+x(s.tok.min)+','+cy+'H'+x(s.tok.max)+'M'+x(s.tok.min)+','+(cy-cap)+'v'+(2*cap)+'M'+x(s.tok.max)+','+(cy-cap)+'v'+(2*cap)+
+      'M'+cx+','+y(s.acc.min)+'V'+y(s.acc.max)+'M'+(cx-cap)+','+y(s.acc.min)+'h'+(2*cap)+'M'+(cx-cap)+','+y(s.acc.max)+'h'+(2*cap)},g);
+    var p=S('path',{d:shapePath(SHAPE[q[0]],cx,cy,r+3),'class':'pt ring fillc',tabindex:'0','aria-label':q[1]+', mean of '+s.n+' seeds: '+fmt(s.acc.mean,2)+'% accuracy, '+fmt(s.tok.mean,0)+' tokens'},g);
+    bindTip(p,function(){ return tipRows(q[1]+', mean of '+s.n+' seeds',[['Accuracy (harness)',fmt(s.acc.mean,2)+'%'],['Accuracy min–max',fmt(s.acc.min,2)+'–'+fmt(s.acc.max,2)+'%'],
+      ['If doubled counted (estimate)',fmt(s.adj.mean,2)+'%'],['Mean output tokens',fmt(s.tok.mean,0)],['Tokens min–max',fmt(s.tok.min,0)+'–'+fmt(s.tok.max,0)],['Energy per correct',fmt(s.mwh.mean,1)+' mWh']]); });
+  });
+}
+(function(){
+  /* results table */
+  var tb=document.querySelector('#tb-bl tbody');
+  function cells(tr,vals){ vals.forEach(function(v){ el('td',null,tr,v); }); }
+  function grp(text){ var tr=el('tr',{'class':'grp'},tb); el('td',{colspan:'8'},tr,text); }
+  grp('Cricket (2,400 answers per evaluation)');
+  BG.forEach(function(q){
+    blRuns(q[0]).forEach(function(run){
+      var tr=el('tr',null,tb), td=el('td',{'class':'l'},tr), o=run.sum.overall;
+      el('span',{'class':'chip cv-'+q[3]},td); td.appendChild(document.createTextNode(q[1]));
+      el('td',{'class':'l'},tr,run.run);
+      cells(tr,[fmt(o.acc,2),fmt(run.adj,2),fmt(o.tok,0),fmt(run.en.aps,1),fmt(run.en.mwh,1),fmt(run.doubled,0)+' of '+fmt(run.wrong,0)]);
+    });
+    var s=D.blstat[q[2]], tr=el('tr',{'class':'mean'},tb);
+    el('td',{'class':'l'},tr,q[1]); el('td',{'class':'l'},tr,'mean of '+s.n+' seeds (min–max)');
+    cells(tr,[fmt(s.acc.mean,2)+' ('+fmt(s.acc.min,2)+'–'+fmt(s.acc.max,2)+')',fmt(s.adj.mean,2),fmt(s.tok.mean,0)+' ('+fmt(s.tok.min,0)+'–'+fmt(s.tok.max,0)+')',
+      fmt(s.aps.mean,1),fmt(s.mwh.mean,1),s.n_doubled+' of '+s.n+' runs affected']);
+  });
+  grp('GSM8K baselines (5,276 answers per evaluation)');
+  var KN={gated:'Accuracy-gated 0.4',lagr:'Target-length controller'};
+  D.G.bl.forEach(function(run){
+    var tr=el('tr',null,tb), td=el('td',{'class':'l'},tr), o=run.sum.overall;
+    el('span',{'class':'chip cv-'+run.kind},td); td.appendChild(document.createTextNode(KN[run.kind]));
+    el('td',{'class':'l'},tr,run.run);
+    cells(tr,[fmt(o.acc,2),fmt(run.adj,2),fmt(o.tok,0),fmt(run.en.aps,1),fmt(run.en.mwh,1),fmt(run.doubled,0)+' of '+fmt(run.wrong,0)]);
+  });
+  D.G.running.forEach(function(run){
+    var tr=el('tr',null,tb), td=el('td',{'class':'l'},tr);
+    el('span',{'class':'chip cv-'+run.kind},td); td.appendChild(document.createTextNode(KN[run.kind]));
+    el('td',{'class':'l'},tr,run.run); el('td',{colspan:'6',style:'text-align:center;font-style:italic'},tr,'still running: no evaluation yet');
+  });
+
+  /* controller history */
+  var CR=D.bl.gated.concat(D.bl.lagr, D.G.bl), runSel=$('ct-run'), metSel=$('ct-met'), play=$('ct-play'), rng=$('ct-step'), out=$('ct-out'), info=$('ct-info');
+  CR.forEach(function(r,i){ el('option',{value:i},runSel,r.run+' ('+KN[r.kind]+(r.task==='gsm8k'?', GSM8K':', cricket')+')'); });
+  runSel.value='3';
+  var CM2={ '3':{label:'Length coefficient after the update',name:'Coefficient',d:3,unit:''},
+            '1':{label:'Accuracy of the step’s 512 answers (%)',name:'Step accuracy',d:2,unit:'%'},
+            '2':{label:'Mean tokens of correct answers (log scale)',name:'Mean tokens of correct answers',d:0,unit:' tokens'} };
+  var step=60, timer=null, cfg=D.ctrlCfg;
+  function draw(){
+    var k=+metSel.value, M=CM2[metSel.value], sel=CR[+runSel.value];
+    var f=frame($('ch-ctrl'),'Line chart of '+M.name+' per training step for the baseline runs, shown up to step '+step,0.48,300,420);
+    var m={l:62,r:18,t:16,b:46}, x=lin(1,60,m.l,f.w-m.r), y, tk, fm, ref=null;
+    if(k===3){ var mx=0; CR.forEach(function(r){ r.ctrl.forEach(function(p){ if(p[3]>mx) mx=p[3]; }); }); mx=niceMax(mx); y=lin(0,mx,f.h-m.b,m.t); tk=ticks(mx,5); fm=function(v){return fmt(v,1);};
+      ref=[cfg.gateCoef,'gated value '+cfg.gateCoef]; }
+    else if(k===1){ y=lin(60,100,f.h-m.b,m.t); tk=[60,70,80,90,100]; fm=function(v){return v+'%';}; ref=[cfg.gateAcc,'gate threshold '+cfg.gateAcc+'%']; }
+    else { y=logs(40,3000,f.h-m.b,m.t); tk=[50,100,200,500,1000,2000]; fm=function(v){return fmt(v,0);}; ref=[cfg.target,'target '+cfg.target+' tokens']; }
+    yAxis(f,m,y,tk,fm,M.label);
+    xAxis(f,m,x,[1,10,20,30,40,50,60],function(v){return v;},'Training step');
+    S('line',{x1:m.l,x2:f.w-m.r,y1:y(ref[0]),y2:y(ref[0]),'class':'grid','stroke-dasharray':'6 4',style:'stroke:var(--axis)'},f.svg);
+    S('text',{x:f.w-m.r-4,y:y(ref[0])-6,'text-anchor':'end','class':'axl'},f.svg,ref[1]);
+    CR.forEach(function(r){
+      var d='', on=r===sel;
+      r.ctrl.forEach(function(p,i){ if(p[0]>step) return; d+=(d?'L':'M')+x(p[0]).toFixed(1)+','+y(Math.max(k===1?60:(k===2?40:0),p[k])).toFixed(1); });
+      var pa=S('path',{d:d,'class':'line strokec cv-'+r.kind,'stroke-width':on?3:1.6},f.svg); if(!on) pa.setAttribute('opacity','0.35');
+    });
+    var p=sel.ctrl[step-1];
+    S('circle',{cx:x(step),cy:y(Math.max(k===1?60:(k===2?40:0),p[k])),r:5.5,'class':'ring fillc cv-'+sel.kind},f.svg);
+    S('line',{x1:x(step),x2:x(step),y1:m.t,y2:f.h-m.b,'class':'axis','stroke-dasharray':'2 3'},f.svg);
+    out.textContent='Step '+step+' of 60';
+    info.textContent=sel.run+', step '+step+': coefficient after the update '+fmt(p[3],3)+'; accuracy of the step’s 512 answers '+fmt(p[1],2)+'%; mean tokens of its correct answers '+fmt(p[2],0)+
+      '. Teal lines are the accuracy-gated runs, dark lines the target-length runs; one gated run is on GSM8K.';
+    var hit=S('rect',{x:m.l,y:m.t,width:f.w-m.l-m.r,height:f.h-m.t-m.b,fill:'transparent',style:'cursor:pointer'},f.svg);
+    function at(e){ var bb=f.svg.getBoundingClientRect(); return Math.max(1,Math.min(60,Math.round(x.inv((e.clientX-bb.left)*f.w/bb.width)))); }
+    hit.addEventListener('pointermove',function(e){ var sv=at(e);
+      showTip(tipRows('Step '+sv+': '+M.name,CR.map(function(r){ return [r.run,fmt(r.ctrl[sv-1][k],M.d)+M.unit]; })),e.clientX,e.clientY); });
+    hit.addEventListener('pointerleave',hideTip);
+    hit.addEventListener('pointerdown',function(e){ stop(); step=at(e); rng.value=step; draw(); });
+  }
+  function stop(){ if(timer) clearInterval(timer); timer=null; play.textContent='Play'; play.setAttribute('aria-pressed','false'); }
+  play.addEventListener('click',function(){
+    if(timer){ stop(); return; }
+    if(step>=60) step=1;
+    play.textContent='Pause'; play.setAttribute('aria-pressed','true'); rng.value=step; draw();
+    timer=setInterval(function(){ if(step>=60){ stop(); return; } step+=1; rng.value=step; draw(); },RM?600:170);
+  });
+  rng.addEventListener('input',function(){ stop(); step=+rng.value; draw(); });
+  runSel.addEventListener('change',draw); metSel.addEventListener('change',draw);
+  redraws.push(draw);
+})();
+
+/* ---------- answer repetition ---------- */
+(function(){
+  var every=D.ck.concat(D.bl.gated, D.bl.lagr, D.G.ev, D.G.bl), host=$('rp-bars');
+  var aff=every.filter(function(r){ return r.doubled>=5; }), mx=0;
+  aff.forEach(function(r){ if(r.wrong/r.answers>mx) mx=r.wrong/r.answers; });
+  aff.sort(function(a,b){ return b.doubled/b.answers-a.doubled/a.answers; });
+  aff.forEach(function(r){
+    var row=el('div',{'class':'rprow'},host); el('div',{'class':'nm'},row,r.run);
+    var st=el('div',{'class':'stack',role:'img'},row), a=el('i',{'class':'cv-dbl'},st), b=el('i',{'class':'cv-oth'},st);
+    var tx=fmt(r.doubled,0)+' doubled of '+fmt(r.wrong,0)+' wrong, out of '+fmt(r.answers,0)+' answers ('+fmt(r.wrong/r.answers*100,1)+'% wrong); harness '+fmt(r.sum.overall.acc,2)+'%, estimate '+fmt(r.adj,2)+'%';
+    st.setAttribute('aria-label',r.run+': '+tx); el('div',{'class':'tx'},row,tx);
+    a.title='Doubled: '+fmt(r.doubled,0); b.title='Other wrong answers: '+fmt(r.wrong-r.doubled,0);
+    setTimeout(function(){ a.style.width=(r.doubled/r.answers/mx*100)+'%'; b.style.width=((r.wrong-r.doubled)/r.answers/mx*100)+'%'; },30);
+  });
+  $('rp-zero').textContent='Bar length is the share of the run’s answers that are wrong; the longest bar is '+fmt(mx*100,1)+'%. The other '+D.rep.n_clean+' of '+D.rep.n_adapters+
+    ' evaluated adapters have no doubled answers, and neither has the base model. Counts for the 18 original runs were checked separately; the rest are in the data file.';
+  var items=$('rp-flow').querySelectorAll('li'), play=$('rp-play'), on=-1, timer=null;
+  function tick(){ if(on>=0) items[on].classList.remove('on'); on=(on+1)%items.length; items[on].classList.add('on'); }
+  function setPlaying(v){
+    play.textContent=v?'Pause':'Play'; play.setAttribute('aria-pressed',v?'true':'false');
+    if(v){ tick(); timer=setInterval(tick,RM?2600:1700); } else { clearInterval(timer); timer=null; }
+  }
+  play.addEventListener('click',function(){ setPlaying(!timer); });
+  if(RM){ tick(); } else setPlaying(true);
+})();
+
 /* ---------- draw + resize ---------- */
-function drawAll(){ drawScatter(); drawType(); drawEnergy(); drawGScatter(); drawGEnergy(); redraws.forEach(function(fn){ fn(); }); }
+function drawAll(){ drawScatter(); drawType(); drawEnergy(); drawGScatter(); drawGEnergy(); drawBScatter(); redraws.forEach(function(fn){ fn(); }); }
 drawAll(); drawArch();
 if('IntersectionObserver' in window && !RM){
   /* animate the architecture bars from zero when the section first scrolls into view */
@@ -2511,7 +3264,20 @@ window.addEventListener('resize',function(){
 def main():
     D = build_data()
     keys = tokens_for(D)
-    payload = json.dumps(D, separators=(",", ":"), ensure_ascii=True).replace("</", "<\\/")
+    # The page gets one copy of the heavy per-step and per-minute data, keyed by run name under
+    # "tel"; every run list is slimmed and the page re-attaches st / gpu / gs when it loads.
+    every = D["ck"] + D["bl"]["gated"] + D["bl"]["lagr"] + D["G"]["ev"] + D["G"]["bl"]
+
+    def slim(r):
+        return {k_: v for k_, v in r.items() if k_ not in ("st", "gpu", "gs")}
+
+    def slims(rs):
+        return [slim(r) for r in rs]
+
+    P = dict(D, tel={r["run"]: {"st": r["st"], "gpu": r["gpu"], "gs": r["gs"]} for r in every},
+             sweep=slims(D["sweep"]), ck=slims(D["ck"]), bl={k_: slims(v) for k_, v in D["bl"].items()},
+             G=dict(D["G"], runs=slims(D["G"]["runs"]), ev=slims(D["G"]["ev"]), bl=slims(D["G"]["bl"])))
+    payload = json.dumps(P, separators=(",", ":"), ensure_ascii=True).replace("</", "<\\/")
 
     def sub(m):
         k = m.group(1)
@@ -2547,11 +3313,21 @@ def main():
         print(f"{c:>4}  {g['util']:.1f} ({g['util_loaded']:.1f}) | {g['mem_loaded']/1024:.1f} | {g['peak']/1024:.1f} ({g['peak']/D['memMiB']*100:.1f}%) | "
               f"{g['power']:.0f} | {g['kwh']:.2f} ({g['kwh_min']:.2f}-{g['kwh_max']:.2f}) | {g['tmax']:.0f} C | {e['early']['busy']:.0f}->{e['late']['busy']:.0f}")
     print("GPU telemetry per run: jobs | minutes | W per GPU | kW (16 GPUs) | kWh | util % (once loaded) | mem GiB once loaded | peak GiB (% of capacity)")
-    for r in D["sweep"] + D["G"]["runs"]:
+    for r in D["ck"] + D["bl"]["gated"] + D["bl"]["lagr"] + D["G"]["ev"] + D["G"]["bl"]:
         g = r["gs"]
         print(f"  {r['run']:14s} {','.join(str(j) for j in r['jobs']):14s} | {g['minutes']:4d} | {g['power']:6.1f} | {g['power']*16/1000:5.2f} | {g['kwh']:6.2f} | "
               f"{g['util']:5.1f} ({g['util_loaded']:5.1f}) | {g['mem_loaded']/1024:6.1f} | {g['peak']/1024:6.1f} ({g['peak']/D['memMiB']*100:.1f}%)")
     print(f"power before anything is loaded: cricket {D['emptyPower']:.0f} W, GSM8K {D['G']['emptyPower']:.0f} W per GPU")
+    print("telemetry per setting: runs | job min | W per GPU | util % | mem GiB loaded | kWh per run (min-max) | step s (2-60) | step s (51-60) | engine busy % late")
+    for q in D["tset"]:
+        g = q["g"]
+        print(f"  {q['task']:8s} {q['set']:6s} {q['n']} | {g['minutes']:6.1f} | {g['power']:6.1f} | {g['util']:5.1f} | {g['mem_loaded']/1024:6.1f} | "
+              f"{g['kwh']:6.2f} ({g['kwh_min']:.2f}-{g['kwh_max']:.2f}) | {q['phase']['all']['total']:6.1f} | {q['phase']['late']['total']:6.1f} | {q['eng']['late']['busy']:.0f}")
+    al = D["ck"] + D["bl"]["gated"] + D["bl"]["lagr"] + D["G"]["ev"] + D["G"]["bl"]
+    for name, rs in (("cricket", [r for r in al if r["task"] == "cricket"]), ("gsm8k", [r for r in al if r["task"] == "gsm8k"]), ("all", al)):
+        print(f"  totals {name}: {len(rs)} runs, {sum(r['gs']['minutes'] for r in rs)} job min, "
+              f"{sum(r['gs']['minutes'] for r in rs) * 16 / 60:.1f} GPU-h (GPU log), {sum(r['gs']['kwh'] for r in rs):.1f} kWh")
+    print("  short jobs with no training steps:", D["telsum"]["nostep"])
     t = D["totals"]
     print(f"training: {t['n_train_jobs']} jobs ({t['n_timeout']} TIMEOUT), {t['train_node_h']:.2f} node-h, {t['train_gpu_h']:.2f} GPU-h")
     print(f"evaluation: {t['n_eval_jobs']} jobs, {t['eval_node_h']:.2f} node-h = {t['eval_gpu_h']:.2f} GPU-h (1 GPU serving)")
@@ -2562,20 +3338,45 @@ def main():
           f"{gb['en']['aps']:.2f}  {gb['en']['power']:.0f}  {gb['en']['mwh']:.2f}")
     for c in G["coefs"]:
         st, cm = G["coef"][c], G["cmp"]["gsm8k"][c]
-        rs = [r for r in G["runs"] if r["c"] == c]
+        rs = [r for r in G["ev"] if r["c"] == c]
         accs = ", ".join("%.2f" % r["sum"]["overall"]["acc"] for r in rs)
         toks = ", ".join("%.0f" % r["sum"]["overall"]["tok"] for r in rs)
         mwhs = ", ".join("%.2f" % r["en"]["mwh"] for r in rs)
         cuts = ", ".join("%.2f" % r["sum"]["overall"]["trunc"] for r in rs)
         print(f"  {c:>4}  {st['acc']['mean']:.2f} ({accs})  {st['tok']['mean']:.1f} ({toks})  {st['aps']['mean']:.2f}  {st['power']['mean']:.0f}  "
-              f"{st['mwh']['mean']:.2f} ({mwhs}) | +{cm['gain']:.2f}  {cm['tokred']:.1f}  {cm['efac']:.2f}x  cut-off {cuts}%")
+              f"{st['mwh']['mean']:.2f} ({mwhs}) | {cm['gain']:+.2f}  {cm['tokred']:.1f}  {cm['efac']:.2f}x  cut-off {cuts}%")
     print("cricket gain pts / token reduction % / energy factor:",
           "; ".join(f"c={c}: +{v['gain']:.2f} / {v['tokred']:.1f} / {v['efac']:.2f}x" for c, v in G["cmp"]["cricket"].items()))
     gt = G["totals"]
     print(f"GSM8K training: {gt['n_train_jobs']} jobs ({gt['n_timeout']} TIMEOUT), {gt['train_node_h']:.2f} node-h, {gt['train_gpu_h']:.2f} GPU-h; "
           f"evaluation: {gt['n_eval_jobs']} jobs, {gt['eval_gpu_h']:.2f} GPU-h; other: {gt['n_other_jobs']} job, {gt['other_node_h']*60:.1f} node-min; "
           f"training jobs not in a training log: {gt['unattributed_train_jobs']}")
-    print(f"both tasks: training {t['train_gpu_h'] + gt['train_gpu_h']:.2f} GPU-h, evaluation {t['eval_gpu_h'] + gt['eval_gpu_h']:.2f} GPU-h")
+    def st(x, d=2):
+        return f"{x['mean']:.{d}f} ({x['min']:.{d}f}-{x['max']:.{d}f})"
+    print("WITH EXTRA SEEDS  n | harness acc% | if doubled counted (estimate) | tokens | answers/s | mWh/correct")
+    for c in COEFS:
+        q = D["coef"][c]
+        print(f"  cricket c={c:>3}  {q['n']} | {st(q['acc'])} | {st(q['adj'])} | {st(q['tok'], 1)} | {st(q['aps'])} | {st(q['mwh'])}")
+    for c in G["coefs"]:
+        q = G["coef"][c]
+        print(f"  gsm8k   c={c:>3}  {q['n']} | {st(q['acc'])} | {st(q['adj'])} | {st(q['tok'], 1)} | {st(q['aps'])} | {st(q['mwh'])} | "
+              f"clean runs {q['clean']['n']}: {st(q['clean']['acc'])}")
+    for key in ("fixed01", "fixed04", "gated", "lagr"):
+        q = D["blstat"][key]
+        print(f"  baseline cmp {key:8s} {q['n']} | {st(q['acc'])} | {st(q['adj'])} | {st(q['tok'], 1)} | {st(q['aps'])} | {st(q['mwh'])}")
+    for r in G["bl"]:
+        print(f"  {r['run']}: {r['sum']['overall']['acc']:.2f}%  {r['sum']['overall']['tok']:.1f} tokens  {r['en']['mwh']:.2f} mWh/correct  doubled {r['doubled']}")
+    print("  still running:", ", ".join(r["run"] for r in G["running"]))
+    print("  doubled answers:", "; ".join(f"{r['run']} {r['doubled']} of {r['wrong']} wrong (harness {r['sum']['overall']['acc']:.2f}%, estimate {r['adj']:.2f}%)"
+                                         for r in D["ck"] + D["bl"]["gated"] + D["bl"]["lagr"] + G["ev"] + G["bl"] if r["doubled"]),
+          f"| {D['rep']['n_clean']} of {D['rep']['n_adapters']} adapters: none")
+    mt = D["moreTotals"]
+    print(f"extra seeds and baselines: training {mt['n_train_jobs']} jobs ({mt['n_timeout']} TIMEOUT, {mt['n_active']} running/pending), "
+          f"{mt['train_node_h']:.2f} node-h, {mt['train_gpu_h']:.2f} GPU-h; evaluation {mt['n_eval_jobs']} jobs, {mt['eval_gpu_h']:.2f} GPU-h; "
+          f"other: {mt['n_smoke']} smoke tests {mt['smoke_node_h']:.2f} node-h, {mt['n_probe']} raw-text probes {mt['probe_node_h']:.2f} node-h")
+    print(f"all: training {t['train_gpu_h'] + gt['train_gpu_h'] + mt['train_gpu_h']:.2f} GPU-h "
+          f"({t['train_node_h'] + gt['train_node_h'] + mt['train_node_h']:.2f} node-h), evaluation {t['eval_gpu_h'] + gt['eval_gpu_h'] + mt['eval_gpu_h']:.2f} GPU-h")
+    print(f"first two batches: training {t['train_gpu_h'] + gt['train_gpu_h']:.2f} GPU-h, evaluation {t['eval_gpu_h'] + gt['eval_gpu_h']:.2f} GPU-h")
 
 
 if __name__ == "__main__":
