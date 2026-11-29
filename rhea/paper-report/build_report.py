@@ -634,6 +634,24 @@ def tokens_for(D):
     # --- GPU telemetry across all runs of both tasks
     ck_runs, gs_runs = D["sweep"], G["runs"]
     allr = ck_runs + gs_runs
+    # --- one table with every run: data used, time, GPU utilisation, memory, power, energy, result
+    def run_rows(runs, task, train_rows, eval_q):
+        out = []
+        for r in runs:
+            g, o = r["gs"], r["sum"]["overall"]
+            out.append(
+                "<tr><td>%s</td><td><code>%s</code></td><td class=num>%s</td><td class=num>%s</td><td class=num>%s</td>"
+                "<td class=num>3,840 / 30,720</td><td class=num>%s &times; 4</td><td class=num>%d</td><td class=num>%s</td>"
+                "<td class=num>%s</td><td class=num>%s</td><td class=num>%s</td><td class=num>%s</td><td class=num>%s</td>"
+                "<td class=num>%s</td><td class=num>%s</td><td class=num>%s%%</td><td class=num>%s</td></tr>"
+                % (task, r["run"], r["c"], r["seed"], train_rows, eval_q, len(r["jobs"]), n(g["minutes"]),
+                   n(g["minutes"] * 16 / 60, 1), n(g["util"], 1), n(g["mem_loaded"] / 1024, 1), n(g["peak"] / 1024, 1),
+                   n(g["power"]), n(g["power"] * 16 / 1000, 2), n(g["kwh"], 1), n(o["acc"], 2), n(o["tok"])))
+        return out
+    k["runs_table"] = chr(10).join(run_rows(ck_runs, "Cricket", "458,702", "600")
+                                + run_rows(gs_runs, "GSM8K", "7,473", "1,319"))
+    k["rt_minutes"] = n(sum(r["gs"]["minutes"] for r in allr))
+    k["rt_gpuh"] = n(sum(r["gs"]["minutes"] for r in allr) * 16 / 60)
 
     def rng(runs, f, d=0):
         v = [f(r["gs"]) for r in runs]
@@ -809,6 +827,7 @@ ol.flow li.on{border-color:var(--base);background:var(--surface2);transform:tran
   box-shadow:0 2px 8px rgba(0,0,0,.25)}
 #tip b{font-weight:650}
 #tip .tr{display:flex;justify-content:space-between;gap:14px;font-variant-numeric:tabular-nums}
+#tb-allruns th{white-space:normal;min-width:64px;vertical-align:bottom} #tb-allruns td:nth-child(-n+2),#tb-allruns th:nth-child(-n+2){text-align:left}
 .tablewrap{overflow-x:auto;max-width:100%;border:1px solid var(--border);border-radius:8px}
 table{border-collapse:collapse;width:100%;font-size:.84rem;font-variant-numeric:tabular-nums}
 th,td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--grid);white-space:nowrap}
@@ -838,6 +857,7 @@ th button .ar{display:inline-block;width:1em;color:var(--muted)}
 .gbar{display:inline-block;height:10px;background:var(--tuned);border-radius:0 3px 3px 0;vertical-align:middle;margin-right:8px}
 ol.find{padding-left:1.3em;max-width:90ch} ol.find li{margin:8px 0}
 ul{padding-left:1.2em;max-width:90ch} ul li{margin:5px 0}
+a{color:var(--base)} a:hover{text-decoration-thickness:2px}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:8px 28px}
 details{margin:8px 0} summary{cursor:pointer;color:var(--ink2);font-size:.92rem}
 footer{color:var(--muted);font-size:.82rem;margin-top:24px}
@@ -875,6 +895,46 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
       <div class="v">@@all_train_gpu_h@@ GPU-h</div><div class="d">training, @@all_runs@@ runs: cricket @@train_gpu_h@@ (12 runs, @@n_train_jobs@@ jobs), GSM8K @@gs_train_gpu_h@@ (6 runs, @@gs_n_train_jobs@@ jobs); evaluation @@all_eval_gpu_h@@ GPU-hours</div></div>
   </div>
 </header>
+
+<section aria-labelledby="h-intro">
+  <h2 id="h-intro">Introduction</h2>
+  <h3>What we are trying to achieve</h3>
+  <p style="max-width:90ch">Reasoning models spend most of their output on working that the user never reads, and every output token costs GPU time and energy. The base model here writes about 1,600 tokens to answer a cricket rate question and about 780 for a GSM8K problem, and loses 6&ndash;10% of its answers because it runs into the 4,096-token limit before it finishes. The aim of these experiments is to <strong>reduce the tokens per answer, and with them the cost and the power used per answer, without giving up accuracy</strong>.</p>
+  <ul>
+    <li><strong>Tokens and cost.</strong> Serving cost scales with output tokens: fewer tokens per answer means more answers per second from the same GPU.</li>
+    <li><strong>Power and energy.</strong> We measure GPU power during evaluation and report energy per correct answer, so the saving is stated in watt-hours, not only in tokens.</li>
+    <li><strong>Accuracy.</strong> Every setting is scored on held-out questions with exact answers, so any accuracy paid for shorter answers is visible.</li>
+    <li><strong>The method.</strong> Reinforcement learning with a verifiable reward (the answer is checked exactly) trains a small LoRA adapter. An optional length term in the reward, set by the length coefficient c, pushes answers to be shorter. The experiments measure what each value of c buys and what it costs.</li>
+  </ul>
+  <h3>The datasets</h3>
+  <ul>
+    <li><strong>Cricket (main task):</strong> <a href="https://huggingface.co/datasets/Balab2021/CricketData-T20-Reasoning-Qwen3.8-Full" target="_blank" rel="noopener"><code>Balab2021/CricketData-T20-Reasoning-Qwen3.8-Full</code></a> on Hugging Face (public). About 500,000 questions built from T20 match records: 458,702 for training and 41,298 for testing. Each question gives a match situation and asks for one number, of three kinds: current run rate, required run rate in a chase, or a milestone (for example, balls needed to reach a score). 600 test questions, 200 of each kind, are the held-out set used for every cricket evaluation here.</li>
+    <li>The dataset also contains worked reasoning for each question, distilled from Qwen3.8-27B. The reinforcement learning in this report does not use that reasoning: it uses only the question and the correct number, which the reward checks exactly.</li>
+    <li><strong>GSM8K (second task):</strong> <a href="https://huggingface.co/datasets/openai/gsm8k" target="_blank" rel="noopener"><code>openai/gsm8k</code></a>, grade-school maths word problems with a single numeric answer: 7,473 training problems and 1,319 test problems, all 1,319 used for evaluation. The files were taken from the original public release and converted to the same question format as the cricket data.</li>
+  </ul>
+  <div class="two">
+    <div>
+      <h3>The model</h3>
+      <ul>
+        <li><code>nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16</code>: a reasoning model with about 30 billion parameters, of which about 3 billion are active for each token (the "A3B" in its name).</li>
+        <li>Architecture: a hybrid of Mamba (state-space) layers and Transformer attention layers with mixture-of-experts feed-forward layers; 52 layers, of which 6 are attention layers; weights in 16-bit floating point (BF16), about 61 GB on disk.</li>
+        <li>It writes its reasoning before the final answer; that reasoning is what the training shortens.</li>
+        <li>Only a rank-32 LoRA adapter is trained (about 95 MB, on the attention projections, the Mamba input projections and the shared-expert projections). The base weights are not changed.</li>
+        <li>Two other models were scored with the same harness for comparison: Qwen3.8-27B (dense) and Qwen3.6-35B-A3B (mixture of experts).</li>
+      </ul>
+    </div>
+    <div>
+      <h3>The cluster and the resources used</h3>
+      <ul>
+        <li>Vera Rubin cluster: each node has 4 NVIDIA Vera Rubin GPUs with 286,524 MiB (279.8 GiB) of memory each, and Arm (aarch64) CPUs with 352 cores per node. Jobs are scheduled with Slurm and use whole nodes.</li>
+        <li><strong>Per training run: 4 nodes, 16 GPUs</strong>, 1,408 CPU cores and 4,477 GiB (about 4.4 TiB) of GPU memory in total. The busiest GPU used about 152 GiB, 54% of its memory.</li>
+        <li><strong>Per evaluation: 1 node</strong>, with one GPU (279.8 GiB) serving the model and its adapter.</li>
+        <li>Runs in this report: 12 cricket and 6 GSM8K training runs of 60 steps each, 28 training jobs and 19 evaluation jobs.</li>
+        <li>Total: about 443 GPU-hours of training (111 node-hours), about 237 kWh of GPU energy for training, and under 3 GPU-hours of evaluation.</li>
+      </ul>
+    </div>
+  </div>
+</section>
 
 <section aria-labelledby="h-setup">
   <h2 id="h-setup">Set-up</h2>
@@ -923,6 +983,20 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   </div>
 </section>
 
+
+<section aria-labelledby="h-allruns">
+  <h2 id="h-allruns">All training runs: data, time and GPU resources</h2>
+  <p style="max-width:90ch">One row per training run. Every run used 4 nodes (16 GPUs) and 60 training steps of 64 questions &times; 8 sampled answers, so each run drew 3,840 questions from its training set and generated 30,720 answers. GPU figures are averages over all 16 GPUs and all logged minutes of the run's training jobs (sampled every 15 s); memory is the average per GPU once the model is loaded; accuracy and tokens are from the held-out evaluation of the run's final adapter.</p>
+  <div class="tablewrap"><table id="tb-allruns">
+    <thead><tr><th>Dataset</th><th>Run</th><th class=num>Length coefficient</th><th class=num>Seed</th><th class=num>Training rows available</th>
+      <th class=num>Questions / answers used</th><th class=num>Evaluation questions &times; answers</th><th class=num>Training jobs</th><th class=num>Job time (min)</th>
+      <th class=num>GPU-hours</th><th class=num>GPU utilisation, avg (%)</th><th class=num>Memory per GPU, avg (GiB)</th><th class=num>Memory, peak GPU (GiB)</th>
+      <th class=num>Power per GPU, avg (W)</th><th class=num>Power, 16 GPUs (kW)</th><th class=num>Energy (kWh)</th><th class=num>Accuracy</th><th class=num>Avg output tokens</th></tr></thead>
+    <tbody>
+@@runs_table@@
+    </tbody></table></div>
+  <p class="note" style="max-width:90ch">Totals for the 18 runs: @@rt_minutes@@ job minutes, about @@rt_gpuh@@ GPU-hours (job minutes &times; 16 GPUs), and about @@x_all_kwh@@ kWh of GPU energy. Each GPU has 279.8 GiB of memory. Runs with two training jobs hit the 90-minute limit and were resumed from a checkpoint. The base model, with no training, scores 86.4% with about 1,585 tokens on cricket and 91.91% with 776 tokens on GSM8K.</p>
+</section>
 
 <section aria-labelledby="h-sys">
   <h2 id="h-sys">System architecture</h2>
@@ -1424,6 +1498,18 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   <p style="max-width:90ch">Reinforcement learning with a verifiable reward and a small LoRA adapter made Nemotron 3.5 Lightning 30B both more accurate and much cheaper to run on two tasks with exact numeric answers. Most of the accuracy gain came from the correct/incorrect reward itself: with no length term, cricket accuracy rose from 86.4% to 99.85% and GSM8K accuracy from 91.9% to 95.7%, answers that ran into the token limit almost disappeared, and answers became about half as long.</p>
   <p style="max-width:90ch">Adding a length term to the reward is a trade, not a free gain. A small coefficient (c = 0.1) kept accuracy close to the best setting on both tasks while cutting output tokens about 6 times on cricket and 4 times on GSM8K against the base model, and energy per correct answer about 5 times and 2.8 times. Larger coefficients cut tokens and energy further, at a cost of one to three points of accuracy on cricket and about one point on GSM8K, with more variation between seeds and, in one run, a sharp drop on a single question type.</p>
   <p style="max-width:90ch">For practical use the results suggest: train with plain correctness reward when accuracy matters most; use a small length coefficient when inference cost matters and check accuracy per question category across several seeds; and treat the largest coefficients as a choice for cost-critical uses only. These conclusions rest on two tasks, one model for the sweep, two to three seeds per setting and single energy measurements per adapter, so the size of each effect, more than its direction, is still uncertain.</p>
+  <h3>Value found in this research</h3>
+  <ul>
+    <li><strong>The same GPU serves about three times as many answers.</strong> With the c = 0.1 adapter one GPU answered 14.6 cricket questions per second against 5.0 for the base model, at higher accuracy (99.4% against 86.4%). For a fixed workload that is roughly a third of the serving hardware. On GSM8K the same setting gave 21.2 against 11.0 answers per second.</li>
+    <li><strong>Energy per correct answer falls by a factor of 5 to 10.</strong> On cricket, a million correct answers cost about 95 kWh of GPU energy with the base model, about 19 kWh with c = 0.1 and about 10 kWh with c = 1.0. On GSM8K the figures are about 39, 14 and 10 kWh (base, c = 0.1, c = 0.4).</li>
+    <li><strong>Training pays for itself quickly.</strong> A c = 0.1 training run used about 16 kWh of GPU energy and saves about 76 mWh per correct cricket answer, so its energy is recovered after roughly 210,000 answers, about four hours of serving on a single GPU at the measured rate. This is an estimate from GPU energy only.</li>
+    <li><strong>Answers stop being lost.</strong> About one answer in ten on cricket and one in seventeen on GSM8K was cut off by the token limit before training and almost none after. That work was previously paid for and thrown away.</li>
+    <li><strong>The cheapest improvement needs no tuning.</strong> Plain correct/incorrect reward gave the largest and most repeatable accuracy gain. Teams that only want accuracy can skip the length term and its risks.</li>
+    <li><strong>The cost of going further is now known.</strong> The measured curve shows what each step toward shorter answers costs in accuracy and stability, so the coefficient can be chosen for a given budget instead of guessed.</li>
+    <li><strong>A cheap asset to deploy.</strong> The result is a 95 MB adapter that loads on top of the unchanged base model in vLLM or PEFT, so one copy of the base model can serve several adapters tuned to different cost targets.</li>
+    <li><strong>A reusable way to measure.</strong> One harness now reports accuracy, tokens, cut-offs, throughput and energy for any model and adapter, and the training logs show where the training system loses time. Both carry over to other tasks with checkable answers.</li>
+  </ul>
+  <p class="note" style="max-width:90ch">The per-million and break-even figures are scaled from single evaluation runs of 2,400 or 5,276 answers on one GPU at 64 concurrent requests; they include idle power and exclude CPU, cooling and other system power.</p>
 </section>
 
 <footer>Generated by <code>build_report.py</code> from <code>data/sweep_raw.txt</code>. Sweep numbers are computed from that file; set-up facts, earlier runs and the list of published work are recorded in the builder.</footer>

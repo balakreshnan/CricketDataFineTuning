@@ -128,6 +128,7 @@ ol.flow li.on{border-color:var(--base);background:var(--surface2);transform:tran
   box-shadow:0 2px 8px rgba(0,0,0,.25)}
 #tip b{font-weight:650}
 #tip .tr{display:flex;justify-content:space-between;gap:14px;font-variant-numeric:tabular-nums}
+#tb-allruns th{white-space:normal;min-width:64px;vertical-align:bottom} #tb-allruns td:nth-child(-n+2),#tb-allruns th:nth-child(-n+2){text-align:left}
 .tablewrap{overflow-x:auto;max-width:100%;border:1px solid var(--border);border-radius:8px}
 table{border-collapse:collapse;width:100%;font-size:.84rem;font-variant-numeric:tabular-nums}
 th,td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--grid);white-space:nowrap}
@@ -157,6 +158,7 @@ th button .ar{display:inline-block;width:1em;color:var(--muted)}
 .gbar{display:inline-block;height:10px;background:var(--tuned);border-radius:0 3px 3px 0;vertical-align:middle;margin-right:8px}
 ol.find{padding-left:1.3em;max-width:90ch} ol.find li{margin:8px 0}
 ul{padding-left:1.2em;max-width:90ch} ul li{margin:5px 0}
+a{color:var(--base)} a:hover{text-decoration-thickness:2px}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:8px 28px}
 details{margin:8px 0} summary{cursor:pointer;color:var(--ink2);font-size:.92rem}
 footer{color:var(--muted);font-size:.82rem;margin-top:24px}
@@ -194,6 +196,46 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
       <div class="v">443 GPU-h</div><div class="d">training, 18 runs: cricket 294 (12 runs, 18 jobs), GSM8K 149 (6 runs, 10 jobs); evaluation 2.7 GPU-hours</div></div>
   </div>
 </header>
+
+<section aria-labelledby="h-intro">
+  <h2 id="h-intro">Introduction</h2>
+  <h3>What we are trying to achieve</h3>
+  <p style="max-width:90ch">Reasoning models spend most of their output on working that the user never reads, and every output token costs GPU time and energy. The base model here writes about 1,600 tokens to answer a cricket rate question and about 780 for a GSM8K problem, and loses 6&ndash;10% of its answers because it runs into the 4,096-token limit before it finishes. The aim of these experiments is to <strong>reduce the tokens per answer, and with them the cost and the power used per answer, without giving up accuracy</strong>.</p>
+  <ul>
+    <li><strong>Tokens and cost.</strong> Serving cost scales with output tokens: fewer tokens per answer means more answers per second from the same GPU.</li>
+    <li><strong>Power and energy.</strong> We measure GPU power during evaluation and report energy per correct answer, so the saving is stated in watt-hours, not only in tokens.</li>
+    <li><strong>Accuracy.</strong> Every setting is scored on held-out questions with exact answers, so any accuracy paid for shorter answers is visible.</li>
+    <li><strong>The method.</strong> Reinforcement learning with a verifiable reward (the answer is checked exactly) trains a small LoRA adapter. An optional length term in the reward, set by the length coefficient c, pushes answers to be shorter. The experiments measure what each value of c buys and what it costs.</li>
+  </ul>
+  <h3>The datasets</h3>
+  <ul>
+    <li><strong>Cricket (main task):</strong> <a href="https://huggingface.co/datasets/Balab2021/CricketData-T20-Reasoning-Qwen3.8-Full" target="_blank" rel="noopener"><code>Balab2021/CricketData-T20-Reasoning-Qwen3.8-Full</code></a> on Hugging Face (public). About 500,000 questions built from T20 match records: 458,702 for training and 41,298 for testing. Each question gives a match situation and asks for one number, of three kinds: current run rate, required run rate in a chase, or a milestone (for example, balls needed to reach a score). 600 test questions, 200 of each kind, are the held-out set used for every cricket evaluation here.</li>
+    <li>The dataset also contains worked reasoning for each question, distilled from Qwen3.8-27B. The reinforcement learning in this report does not use that reasoning: it uses only the question and the correct number, which the reward checks exactly.</li>
+    <li><strong>GSM8K (second task):</strong> <a href="https://huggingface.co/datasets/openai/gsm8k" target="_blank" rel="noopener"><code>openai/gsm8k</code></a>, grade-school maths word problems with a single numeric answer: 7,473 training problems and 1,319 test problems, all 1,319 used for evaluation. The files were taken from the original public release and converted to the same question format as the cricket data.</li>
+  </ul>
+  <div class="two">
+    <div>
+      <h3>The model</h3>
+      <ul>
+        <li><code>nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16</code>: a reasoning model with about 30 billion parameters, of which about 3 billion are active for each token (the "A3B" in its name).</li>
+        <li>Architecture: a hybrid of Mamba (state-space) layers and Transformer attention layers with mixture-of-experts feed-forward layers; 52 layers, of which 6 are attention layers; weights in 16-bit floating point (BF16), about 61 GB on disk.</li>
+        <li>It writes its reasoning before the final answer; that reasoning is what the training shortens.</li>
+        <li>Only a rank-32 LoRA adapter is trained (about 95 MB, on the attention projections, the Mamba input projections and the shared-expert projections). The base weights are not changed.</li>
+        <li>Two other models were scored with the same harness for comparison: Qwen3.8-27B (dense) and Qwen3.6-35B-A3B (mixture of experts).</li>
+      </ul>
+    </div>
+    <div>
+      <h3>The cluster and the resources used</h3>
+      <ul>
+        <li>Vera Rubin cluster: each node has 4 NVIDIA Vera Rubin GPUs with 286,524 MiB (279.8 GiB) of memory each, and Arm (aarch64) CPUs with 352 cores per node. Jobs are scheduled with Slurm and use whole nodes.</li>
+        <li><strong>Per training run: 4 nodes, 16 GPUs</strong>, 1,408 CPU cores and 4,477 GiB (about 4.4 TiB) of GPU memory in total. The busiest GPU used about 152 GiB, 54% of its memory.</li>
+        <li><strong>Per evaluation: 1 node</strong>, with one GPU (279.8 GiB) serving the model and its adapter.</li>
+        <li>Runs in this report: 12 cricket and 6 GSM8K training runs of 60 steps each, 28 training jobs and 19 evaluation jobs.</li>
+        <li>Total: about 443 GPU-hours of training (111 node-hours), about 237 kWh of GPU energy for training, and under 3 GPU-hours of evaluation.</li>
+      </ul>
+    </div>
+  </div>
+</section>
 
 <section aria-labelledby="h-setup">
   <h2 id="h-setup">Set-up</h2>
@@ -242,6 +284,37 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   </div>
 </section>
 
+
+<section aria-labelledby="h-allruns">
+  <h2 id="h-allruns">All training runs: data, time and GPU resources</h2>
+  <p style="max-width:90ch">One row per training run. Every run used 4 nodes (16 GPUs) and 60 training steps of 64 questions &times; 8 sampled answers, so each run drew 3,840 questions from its training set and generated 30,720 answers. GPU figures are averages over all 16 GPUs and all logged minutes of the run's training jobs (sampled every 15 s); memory is the average per GPU once the model is loaded; accuracy and tokens are from the held-out evaluation of the run's final adapter.</p>
+  <div class="tablewrap"><table id="tb-allruns">
+    <thead><tr><th>Dataset</th><th>Run</th><th class=num>Length coefficient</th><th class=num>Seed</th><th class=num>Training rows available</th>
+      <th class=num>Questions / answers used</th><th class=num>Evaluation questions &times; answers</th><th class=num>Training jobs</th><th class=num>Job time (min)</th>
+      <th class=num>GPU-hours</th><th class=num>GPU utilisation, avg (%)</th><th class=num>Memory per GPU, avg (GiB)</th><th class=num>Memory, peak GPU (GiB)</th>
+      <th class=num>Power per GPU, avg (W)</th><th class=num>Power, 16 GPUs (kW)</th><th class=num>Energy (kWh)</th><th class=num>Accuracy</th><th class=num>Avg output tokens</th></tr></thead>
+    <tbody>
+<tr><td>Cricket</td><td><code>sweep-c0-s1</code></td><td class=num>0</td><td class=num>1</td><td class=num>458,702</td><td class=num>3,840 / 30,720</td><td class=num>600 &times; 4</td><td class=num>2</td><td class=num>120</td><td class=num>32.0</td><td class=num>21.1</td><td class=num>76.8</td><td class=num>149.0</td><td class=num>539</td><td class=num>8.63</td><td class=num>17.3</td><td class=num>99.79%</td><td class=num>845</td></tr>
+<tr><td>Cricket</td><td><code>sweep-c0-s2</code></td><td class=num>0</td><td class=num>2</td><td class=num>458,702</td><td class=num>3,840 / 30,720</td><td class=num>600 &times; 4</td><td class=num>2</td><td class=num>131</td><td class=num>34.9</td><td class=num>21.4</td><td class=num>79.0</td><td class=num>151.7</td><td class=num>550</td><td class=num>8.80</td><td class=num>19.2</td><td class=num>99.88%</td><td class=num>1,034</td></tr>
+<tr><td>Cricket</td><td><code>sweep-c0-s3</code></td><td class=num>0</td><td class=num>3</td><td class=num>458,702</td><td class=num>3,840 / 30,720</td><td class=num>600 &times; 4</td><td class=num>2</td><td class=num>109</td><td class=num>29.1</td><td class=num>21.5</td><td class=num>78.7</td><td class=num>151.5</td><td class=num>551</td><td class=num>8.82</td><td class=num>16.0</td><td class=num>99.88%</td><td class=num>896</td></tr>
+<tr><td>Cricket</td><td><code>sweep-c0.1-s1</code></td><td class=num>0.1</td><td class=num>1</td><td class=num>458,702</td><td class=num>3,840 / 30,720</td><td class=num>600 &times; 4</td><td class=num>2</td><td class=num>128</td><td class=num>34.1</td><td class=num>20.6</td><td class=num>77.2</td><td class=num>149.2</td><td class=num>538</td><td class=num>8.60</td><td class=num>18.4</td><td class=num>99.88%</td><td class=num>351</td></tr>
+<tr><td>Cricket</td><td><code>sweep-c0.1-s2</code></td><td class=num>0.1</td><td class=num>2</td><td class=num>458,702</td><td class=num>3,840 / 30,720</td><td class=num>600 &times; 4</td><td class=num>2</td><td class=num>108</td><td class=num>28.8</td><td class=num>19.9</td><td class=num>77.7</td><td class=num>151.8</td><td class=num>553</td><td class=num>8.85</td><td class=num>15.9</td><td class=num>98.54%</td><td class=num>266</td></tr>
+<tr><td>Cricket</td><td><code>sweep-c0.1-s3</code></td><td class=num>0.1</td><td class=num>3</td><td class=num>458,702</td><td class=num>3,840 / 30,720</td><td class=num>600 &times; 4</td><td class=num>2</td><td class=num>96</td><td class=num>25.6</td><td class=num>22.3</td><td class=num>74.8</td><td class=num>151.7</td><td class=num>545</td><td class=num>8.72</td><td class=num>13.9</td><td class=num>99.79%</td><td class=num>155</td></tr>
+<tr><td>Cricket</td><td><code>sweep-c0.4-s1</code></td><td class=num>0.4</td><td class=num>1</td><td class=num>458,702</td><td class=num>3,840 / 30,720</td><td class=num>600 &times; 4</td><td class=num>1</td><td class=num>75</td><td class=num>20.0</td><td class=num>23.1</td><td class=num>68.6</td><td class=num>149.0</td><td class=num>537</td><td class=num>8.60</td><td class=num>10.7</td><td class=num>99.62%</td><td class=num>155</td></tr>
+<tr><td>Cricket</td><td><code>sweep-c0.4-s2</code></td><td class=num>0.4</td><td class=num>2</td><td class=num>458,702</td><td class=num>3,840 / 30,720</td><td class=num>600 &times; 4</td><td class=num>1</td><td class=num>71</td><td class=num>18.9</td><td class=num>23.7</td><td class=num>72.2</td><td class=num>151.6</td><td class=num>537</td><td class=num>8.59</td><td class=num>10.2</td><td class=num>95.12%</td><td class=num>126</td></tr>
+<tr><td>Cricket</td><td><code>sweep-c0.4-s3</code></td><td class=num>0.4</td><td class=num>3</td><td class=num>458,702</td><td class=num>3,840 / 30,720</td><td class=num>600 &times; 4</td><td class=num>1</td><td class=num>83</td><td class=num>22.1</td><td class=num>19.1</td><td class=num>75.0</td><td class=num>149.1</td><td class=num>546</td><td class=num>8.74</td><td class=num>12.1</td><td class=num>96.83%</td><td class=num>90</td></tr>
+<tr><td>Cricket</td><td><code>sweep-c1.0-s1</code></td><td class=num>1.0</td><td class=num>1</td><td class=num>458,702</td><td class=num>3,840 / 30,720</td><td class=num>600 &times; 4</td><td class=num>1</td><td class=num>59</td><td class=num>15.7</td><td class=num>23.8</td><td class=num>66.4</td><td class=num>151.6</td><td class=num>532</td><td class=num>8.52</td><td class=num>8.4</td><td class=num>97.50%</td><td class=num>78</td></tr>
+<tr><td>Cricket</td><td><code>sweep-c1.0-s2</code></td><td class=num>1.0</td><td class=num>2</td><td class=num>458,702</td><td class=num>3,840 / 30,720</td><td class=num>600 &times; 4</td><td class=num>1</td><td class=num>66</td><td class=num>17.6</td><td class=num>23.8</td><td class=num>64.8</td><td class=num>151.5</td><td class=num>529</td><td class=num>8.47</td><td class=num>9.3</td><td class=num>99.67%</td><td class=num>77</td></tr>
+<tr><td>Cricket</td><td><code>sweep-c1.0-s3</code></td><td class=num>1.0</td><td class=num>3</td><td class=num>458,702</td><td class=num>3,840 / 30,720</td><td class=num>600 &times; 4</td><td class=num>1</td><td class=num>58</td><td class=num>15.5</td><td class=num>21.8</td><td class=num>66.6</td><td class=num>149.1</td><td class=num>536</td><td class=num>8.57</td><td class=num>8.3</td><td class=num>98.33%</td><td class=num>67</td></tr>
+<tr><td>GSM8K</td><td><code>gsm8k-c0-s1</code></td><td class=num>0</td><td class=num>1</td><td class=num>7,473</td><td class=num>3,840 / 30,720</td><td class=num>1,319 &times; 4</td><td class=num>2</td><td class=num>112</td><td class=num>29.9</td><td class=num>18.6</td><td class=num>78.5</td><td class=num>151.4</td><td class=num>524</td><td class=num>8.39</td><td class=num>15.7</td><td class=num>95.92%</td><td class=num>451</td></tr>
+<tr><td>GSM8K</td><td><code>gsm8k-c0-s2</code></td><td class=num>0</td><td class=num>2</td><td class=num>7,473</td><td class=num>3,840 / 30,720</td><td class=num>1,319 &times; 4</td><td class=num>2</td><td class=num>106</td><td class=num>28.3</td><td class=num>17.6</td><td class=num>78.1</td><td class=num>151.6</td><td class=num>518</td><td class=num>8.29</td><td class=num>14.6</td><td class=num>95.53%</td><td class=num>253</td></tr>
+<tr><td>GSM8K</td><td><code>gsm8k-c0.1-s1</code></td><td class=num>0.1</td><td class=num>1</td><td class=num>7,473</td><td class=num>3,840 / 30,720</td><td class=num>1,319 &times; 4</td><td class=num>2</td><td class=num>100</td><td class=num>26.7</td><td class=num>17.3</td><td class=num>77.6</td><td class=num>148.9</td><td class=num>508</td><td class=num>8.14</td><td class=num>13.6</td><td class=num>96.11%</td><td class=num>201</td></tr>
+<tr><td>GSM8K</td><td><code>gsm8k-c0.1-s2</code></td><td class=num>0.1</td><td class=num>2</td><td class=num>7,473</td><td class=num>3,840 / 30,720</td><td class=num>1,319 &times; 4</td><td class=num>2</td><td class=num>106</td><td class=num>28.3</td><td class=num>16.4</td><td class=num>79.9</td><td class=num>151.6</td><td class=num>518</td><td class=num>8.29</td><td class=num>14.6</td><td class=num>95.85%</td><td class=num>174</td></tr>
+<tr><td>GSM8K</td><td><code>gsm8k-c0.4-s1</code></td><td class=num>0.4</td><td class=num>1</td><td class=num>7,473</td><td class=num>3,840 / 30,720</td><td class=num>1,319 &times; 4</td><td class=num>1</td><td class=num>65</td><td class=num>17.3</td><td class=num>17.9</td><td class=num>72.8</td><td class=num>151.5</td><td class=num>525</td><td class=num>8.39</td><td class=num>9.1</td><td class=num>94.37%</td><td class=num>88</td></tr>
+<tr><td>GSM8K</td><td><code>gsm8k-c0.4-s2</code></td><td class=num>0.4</td><td class=num>2</td><td class=num>7,473</td><td class=num>3,840 / 30,720</td><td class=num>1,319 &times; 4</td><td class=num>1</td><td class=num>69</td><td class=num>18.4</td><td class=num>18.2</td><td class=num>67.3</td><td class=num>151.7</td><td class=num>528</td><td class=num>8.45</td><td class=num>9.7</td><td class=num>95.68%</td><td class=num>101</td></tr>
+    </tbody></table></div>
+  <p class="note" style="max-width:90ch">Totals for the 18 runs: 1,662 job minutes, about 443 GPU-hours (job minutes &times; 16 GPUs), and about 237 kWh of GPU energy. Each GPU has 279.8 GiB of memory. Runs with two training jobs hit the 90-minute limit and were resumed from a checkpoint. The base model, with no training, scores 86.4% with about 1,585 tokens on cricket and 91.91% with 776 tokens on GSM8K.</p>
+</section>
 
 <section aria-labelledby="h-sys">
   <h2 id="h-sys">System architecture</h2>
@@ -743,6 +816,18 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   <p style="max-width:90ch">Reinforcement learning with a verifiable reward and a small LoRA adapter made Nemotron 3.5 Lightning 30B both more accurate and much cheaper to run on two tasks with exact numeric answers. Most of the accuracy gain came from the correct/incorrect reward itself: with no length term, cricket accuracy rose from 86.4% to 99.85% and GSM8K accuracy from 91.9% to 95.7%, answers that ran into the token limit almost disappeared, and answers became about half as long.</p>
   <p style="max-width:90ch">Adding a length term to the reward is a trade, not a free gain. A small coefficient (c = 0.1) kept accuracy close to the best setting on both tasks while cutting output tokens about 6 times on cricket and 4 times on GSM8K against the base model, and energy per correct answer about 5 times and 2.8 times. Larger coefficients cut tokens and energy further, at a cost of one to three points of accuracy on cricket and about one point on GSM8K, with more variation between seeds and, in one run, a sharp drop on a single question type.</p>
   <p style="max-width:90ch">For practical use the results suggest: train with plain correctness reward when accuracy matters most; use a small length coefficient when inference cost matters and check accuracy per question category across several seeds; and treat the largest coefficients as a choice for cost-critical uses only. These conclusions rest on two tasks, one model for the sweep, two to three seeds per setting and single energy measurements per adapter, so the size of each effect, more than its direction, is still uncertain.</p>
+  <h3>Value found in this research</h3>
+  <ul>
+    <li><strong>The same GPU serves about three times as many answers.</strong> With the c = 0.1 adapter one GPU answered 14.6 cricket questions per second against 5.0 for the base model, at higher accuracy (99.4% against 86.4%). For a fixed workload that is roughly a third of the serving hardware. On GSM8K the same setting gave 21.2 against 11.0 answers per second.</li>
+    <li><strong>Energy per correct answer falls by a factor of 5 to 10.</strong> On cricket, a million correct answers cost about 95 kWh of GPU energy with the base model, about 19 kWh with c = 0.1 and about 10 kWh with c = 1.0. On GSM8K the figures are about 39, 14 and 10 kWh (base, c = 0.1, c = 0.4).</li>
+    <li><strong>Training pays for itself quickly.</strong> A c = 0.1 training run used about 16 kWh of GPU energy and saves about 76 mWh per correct cricket answer, so its energy is recovered after roughly 210,000 answers, about four hours of serving on a single GPU at the measured rate. This is an estimate from GPU energy only.</li>
+    <li><strong>Answers stop being lost.</strong> About one answer in ten on cricket and one in seventeen on GSM8K was cut off by the token limit before training and almost none after. That work was previously paid for and thrown away.</li>
+    <li><strong>The cheapest improvement needs no tuning.</strong> Plain correct/incorrect reward gave the largest and most repeatable accuracy gain. Teams that only want accuracy can skip the length term and its risks.</li>
+    <li><strong>The cost of going further is now known.</strong> The measured curve shows what each step toward shorter answers costs in accuracy and stability, so the coefficient can be chosen for a given budget instead of guessed.</li>
+    <li><strong>A cheap asset to deploy.</strong> The result is a 95 MB adapter that loads on top of the unchanged base model in vLLM or PEFT, so one copy of the base model can serve several adapters tuned to different cost targets.</li>
+    <li><strong>A reusable way to measure.</strong> One harness now reports accuracy, tokens, cut-offs, throughput and energy for any model and adapter, and the training logs show where the training system loses time. Both carry over to other tasks with checkable answers.</li>
+  </ul>
+  <p class="note" style="max-width:90ch">The per-million and break-even figures are scaled from single evaluation runs of 2,400 or 5,276 answers on one GPU at 64 concurrent requests; they include idle power and exclude CPU, cooling and other system power.</p>
 </section>
 
 <footer>Generated by <code>build_report.py</code> from <code>data/sweep_raw.txt</code>. Sweep numbers are computed from that file; set-up facts, earlier runs and the list of published work are recorded in the builder.</footer>
