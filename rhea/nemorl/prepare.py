@@ -34,11 +34,19 @@ def put(path, text):
 put(dst / "app.py", (src / "app.py").read_text(encoding="utf-8"))
 cfg = (src / "configs" / "cricket_qa.yaml").read_text(encoding="utf-8")
 put(dst / "configs" / "cricket_qa.yaml", cfg)
-# One config file per length coefficient (NRL_LEN_COEF), selected by NRL_GYM_CFG in cricket_rhea.yaml.
+# One config file per length coefficient (NRL_LEN_COEF) or, for the adaptive baselines (NRL_PENALTY_MODE gated or
+# lagrangian), per run; the file name comes from NRL_GYM_CFG, which cricket_rhea.yaml also reads.
 coef = os.environ.get("NRL_LEN_COEF", "0.4")
-cfg_coef, n = re.subn(r"len_coef: [0-9.]+", f"len_coef: {float(coef)}", cfg)
+mode = os.environ.get("NRL_PENALTY_MODE", "static")
+lines = [f"len_coef: {float(coef)}"]
+if mode != "static":
+    lines += [f"penalty_mode: {mode}", f"acc_target: {float(os.environ.get('NRL_ACC_TARGET', '0.95'))}",
+              f"target_len: {float(os.environ.get('NRL_TARGET_LEN', '256'))}",
+              f"lam_lr: {float(os.environ.get('NRL_LAM_LR', '0.02'))}",
+              f"state_file: {os.environ['NRL_RUN_DIR']}/penalty_state.json"]
+cfg_coef, n = re.subn(r"len_coef: [0-9.]+", "\n      ".join(lines), cfg)
 assert n == 1, "len_coef line not found in cricket_qa.yaml"
-put(dst / "configs" / f"cricket_qa_len{coef}.yaml", cfg_coef)
+put(dst / "configs" / os.environ.get("NRL_GYM_CFG", f"cricket_qa_len{coef}.yaml"), cfg_coef)
 put(dst / "cricket_rules.py", (code / "cricket_qa.py").read_text(encoding="utf-8"))   # the project answer parser and checker
 # Same dependency file as a simple existing environment, under this environment's name.
 pp = (gym / "resources_servers" / "mcqa" / "pyproject.toml").read_text()
@@ -65,4 +73,4 @@ for name, rows in (("train.jsonl", train), ("validation.jsonl", val), ("example.
     put(dst / "data" / name, text)
     if name != "example.jsonl":
         put(out / name, text)
-print(f"cricket_qa installed in {dst} (len_coef {coef}); {len(train)} train tasks, {len(val)} validation tasks; data in {out}")
+print(f"cricket_qa installed in {dst} (len_coef {coef}, penalty mode {mode}); {len(train)} train tasks, {len(val)} validation tasks; data in {out}")

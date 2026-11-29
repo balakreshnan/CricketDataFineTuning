@@ -38,3 +38,22 @@ The earlier 100-step run with coefficient 0.4 (seed 42) scored 97.71% and 97.58%
 Same-harness results for the two Qwen RLVR adapters and the throughput and energy measurements are in the job
 outputs `nemotron-rhea/runs/qwen38-rlvr-1114/gym`, `qwen36-rlvr-1113/gym` and `nemorl-cricket-1124/gym-energy`
 (`*_summary.json`, `energy.json`).
+
+## Second task: GSM8K (2026-11-28)
+
+Same model, recipe and harness; data from the original GSM8K release converted by `gsm8k/gsm8k_prepare.py`
+(7,473 training problems; evaluation on all 1,319 test problems x 4 sampled answers = 5,276 answers). 60 steps of
+64 questions x 8 answers on 4 nodes. Runs `gsm8k-c<coef>-s<seed>`, submitted with
+`PREFIX=gsm8k RESUME=0 nemorl/sweep.sh "0 0.1 0.4" "1 2" 60` (resume jobs for coefficients 0 and 0.1 added later).
+
+| Coefficient | Seed | Accuracy | Avg output tokens | Cut off | Answers per second | mWh per correct answer |
+|---|---|---|---|---|---|---|
+| Base model | | 91.91% | 776 | 6.05% | 11.0 | 38.9 |
+| 0 | 1 | 95.92% | 451 | 1.00% | 13.2 | 28.8 |
+| 0 | 2 | 95.53% | 253 | 0.09% | 17.1 | 19.5 |
+| 0.1 | 1 | 96.11% | 201 | 0.17% | 20.1 | 15.3 |
+| 0.1 | 2 | 95.85% | 174 | 0.11% | 22.4 | 12.9 |
+| 0.4 | 1 | 94.37% | 88 | 0.00% | 25.4 | 9.6 |
+| 0.4 | 2 | 95.68% | 101 | 0.00% | 27.2 | 9.5 |
+
+Means over the two seeds: coefficient 0: 95.73%, 352 tokens; 0.1: 95.98%, 188 tokens; 0.4: 95.03%, 95 tokens.
