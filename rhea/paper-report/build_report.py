@@ -17,6 +17,7 @@ HERE = Path(__file__).resolve().parent
 RAW = HERE / "data" / "sweep_raw.txt"
 EXTRA = HERE / "data" / "sweep_extra.txt"
 GSM = HERE / "data" / "gsm8k_raw.txt"
+GSM_EXTRA = HERE / "data" / "gsm8k_extra.txt"
 GSM_COEFS = ["0", "0.1", "0.4"]
 GSM_SEEDS = [1, 2]
 GPU_MEM_MIB = 286524
@@ -92,9 +93,14 @@ ST = ["step", "job", "loss", "kl", "gen", "refit", "transfer", "lpprep", "logp",
       "other", "inflight", "active", "idle", "total", "warm"]
 
 
-def build_extra(sweep, jobs):
-    """Per-step phase timings and per-minute GPU telemetry (data/sweep_extra.txt)."""
-    X = read_extra(EXTRA)
+def build_extra(sweep, jobs, path=EXTRA, coefs=None):
+    """Per-step phase timings and per-minute GPU telemetry (data/sweep_extra.txt, data/gsm8k_extra.txt).
+
+    Rows of runs that are not in `sweep` are ignored (e.g. seed-3 GSM8K runs that are still training).
+    """
+    coefs = coefs or COEFS
+    known = {r["run"] for r in sweep}
+    X = {k: [d for d in v if d["run"] in known] for k, v in read_extra(path).items()}
     steps = collections.defaultdict(dict)
     for d in X["STEPS"]:
         run, step, job = d["run"], int(d["step"]), int(d["job"])
@@ -159,7 +165,7 @@ def build_extra(sweep, jobs):
         allrows = [row for sg in segs for row in sg["rows"]]
         loaded = [row for row in allrows if row[1] >= 10000]
         r["gs"] = {
-            "minutes": len(allrows),
+            "minutes": len(allrows), "minutes_loaded": len(loaded),
             "util": mean(row[0] for row in allrows), "util_loaded": mean(row[0] for row in loaded),
             "mem_loaded": mean(row[1] for row in loaded), "peak": max(row[2] for row in allrows),
             "power": mean(row[3] for row in allrows), "power_loaded": mean(row[3] for row in loaded),
@@ -173,7 +179,7 @@ def build_extra(sweep, jobs):
 
     I = {k: i for i, k in enumerate(ST)}
     phase, gcoef, eng, health = {}, {}, {}, {}
-    for c in COEFS:
+    for c in coefs:
         rs = [r for r in sweep if r["c"] == c]
         phase[c], eng[c] = {}, {}
         for name, (a, b) in RANGES.items():
@@ -314,7 +320,11 @@ def build_gsm8k(cricket_coef, cricket_base):
                          "jobs": tj, "resumed": len(tj) > 1,
                          "first_job_last_step": max(st for st, v in rows[run].items()) if len(tj) == 1 else
                          min(st for st, v in rows[run].items() if v[0] == tj[-1]) - 1})
+    gx = build_extra(runs, jobs, GSM_EXTRA, GSM_COEFS)
+    for r in runs:
+        attributed |= set(r["jobs"])
     tot["unattributed_train_jobs"] = sorted(j for j, v in jobs.items() if v["name"].endswith(".train") and j not in attributed)
+    tot["nostep_jobs"] = [[sg["job"], r["run"]] for r in runs for sg in r["gpu"] if sg["off"] is None]
     tot["n_resumed"] = sum(r["resumed"] for r in runs)
     coef = {}
     for c in GSM_COEFS:
@@ -331,7 +341,8 @@ def build_gsm8k(cricket_coef, cricket_base):
                                   cricket_base["acc"], cricket_base["tok"], cricket_base["en"]["mwh"]) for c in COEFS},
            "gsm8k": {c: cmp_row(coef[c]["acc"]["mean"], coef[c]["tok"]["mean"], coef[c]["mwh"]["mean"],
                                 bo["acc"], bo["tok"], base["en"]["mwh"]) for c in GSM_COEFS}}
-    return {"coefs": GSM_COEFS, "runs": runs, "base": base, "coef": coef, "totals": tot, "cmp": cmp}
+    return {"coefs": GSM_COEFS, "runs": runs, "base": base, "coef": coef, "totals": tot, "cmp": cmp,
+            "gcoef": gx["gcoef"], "phase": gx["phase"], "eng": gx["eng"], "emptyPower": gx["emptyPower"]}
 
 
 def build_data():
@@ -606,7 +617,12 @@ def tokens_for(D):
     k["gs_eval_gpu_h"] = n(gt["eval_gpu_h"], 1)
     k["gs_n_train_jobs"], k["gs_n_eval_jobs"], k["gs_n_timeout"] = str(gt["n_train_jobs"]), str(gt["n_eval_jobs"]), str(gt["n_timeout"])
     k["gs_resumed_runs"] = ", ".join(r["run"] for r in G["runs"] if r["resumed"])
-    k["gs_unattr"] = ", ".join(str(j) for j in gt["unattributed_train_jobs"]) or "none"
+    notes = ["Job %d of <code>%s</code> appears in the job list and the GPU log but logged no training steps; it is counted in the compute total and in that run's energy." % (j, r)
+             for j, r in gt["nostep_jobs"]]
+    if gt["unattributed_train_jobs"]:
+        notes.append("Training job(s) %s appear in the job list but in no training or GPU log; they are counted in the compute total."
+                     % ", ".join(str(j) for j in gt["unattributed_train_jobs"]))
+    k["gs_unattr"] = " ".join(notes)
     k["all_train_gpu_h"] = n(t["train_gpu_h"] + gt["train_gpu_h"])
     k["all_eval_gpu_h"] = n(t["eval_gpu_h"] + gt["eval_gpu_h"], 1)
     k["all_runs"] = str(len(D["sweep"]) + len(G["runs"]))
@@ -615,6 +631,45 @@ def tokens_for(D):
         k[f"ck_{tag}_gain"] = n(cc_[cc]["gain"], 2)
         k[f"ck_{tag}_efac"] = n(cc_[cc]["efac"], 1)
         k[f"ck_{tag}_tokred"] = n(cc_[cc]["tokred"])
+    # --- GPU telemetry across all runs of both tasks
+    ck_runs, gs_runs = D["sweep"], G["runs"]
+    allr = ck_runs + gs_runs
+
+    def rng(runs, f, d=0):
+        v = [f(r["gs"]) for r in runs]
+        return n(min(v), d), n(max(v), d)
+
+    for tag, runs in (("ck", ck_runs), ("gs", gs_runs), ("all", allr)):
+        k[f"x_{tag}_pw_lo"], k[f"x_{tag}_pw_hi"] = rng(runs, lambda g: g["power"])
+        k[f"x_{tag}_ut_lo"], k[f"x_{tag}_ut_hi"] = rng(runs, lambda g: g["util"], 1)
+        k[f"x_{tag}_utl_lo"], k[f"x_{tag}_utl_hi"] = rng(runs, lambda g: g["util_loaded"], 1)
+        k[f"x_{tag}_kw_lo"], k[f"x_{tag}_kw_hi"] = rng(runs, lambda g: g["power"] * 16 / 1000, 2)
+        k[f"x_{tag}_pk_lo"], k[f"x_{tag}_pk_hi"] = rng(runs, lambda g: g["peak"] / 1024, 1)
+        k[f"x_{tag}_pkp_lo"], k[f"x_{tag}_pkp_hi"] = rng(runs, lambda g: g["peak"] / cap * 100, 1)
+        k[f"x_{tag}_pw_mean"] = n(mean(r["gs"]["power"] for r in runs))
+        k[f"x_{tag}_ut_mean"] = n(mean(r["gs"]["util"] for r in runs), 1)
+    for cc, tag in zip(GSM_COEFS, ["c0", "c01", "c04"]):
+        g = G["gcoef"][cc]
+        k[f"xg_{tag}_power"] = n(g["power"])
+        k[f"xg_{tag}_util"] = n(g["util"], 1)
+        k[f"xg_{tag}_mem"] = n(g["mem_loaded"] / 1024, 1)
+        k[f"xg_{tag}_kwh"] = n(g["kwh"], 1)
+        k[f"xg_{tag}_min"] = n(g["minutes"])
+    hi = max(allr, key=lambda r: r["gs"]["kwh"])
+    lo = min(allr, key=lambda r: r["gs"]["kwh"])
+    for tag, r in (("hi", hi), ("lo", lo)):
+        k[f"x_e{tag}_run"] = r["run"]
+        k[f"x_e{tag}_kwh"] = n(r["gs"]["kwh"], 1)
+        k[f"x_e{tag}_min"] = str(r["gs"]["minutes"])
+        k[f"x_e{tag}_pw"] = n(r["gs"]["power"])
+    k["x_e_ratio"] = n(hi["gs"]["kwh"] / lo["gs"]["kwh"], 1)
+    k["x_min_ratio"] = n(hi["gs"]["minutes"] / lo["gs"]["minutes"], 1)
+    k["x_pw_ratio"] = n(hi["gs"]["power"] / lo["gs"]["power"], 2)
+    k["x_gs_empty"] = n(G["emptyPower"])
+    k["x_idle_share"] = n(mean([D["emptyPower"], G["emptyPower"]]) / mean(r["gs"]["power"] for r in allr) * 100)
+    k["x_all_kwh"] = n(sum(r["gs"]["kwh"] for r in allr))
+    k["x_ck_kwh"] = n(sum(r["gs"]["kwh"] for r in ck_runs))
+    k["x_gs_kwh"] = n(sum(r["gs"]["kwh"] for r in gs_runs))
     k["sd_alone"] = str(SPECDEC["alone_tps"])
     k["sd_lo"], k["sd_hi"] = str(SPECDEC["draft_lo"]), str(SPECDEC["draft_hi"])
     k["sd_ratio"] = f"{SPECDEC['best_ratio']:.2f}"
@@ -734,6 +789,17 @@ ol.flow li b{font-weight:600} ol.flow li .ds{display:block;color:var(--muted);fo
 ol.flow li .tm{display:block;font-variant-numeric:tabular-nums;font-weight:650}
 ol.flow li.on{border-color:var(--base);background:var(--surface2);transform:translateY(-3px);box-shadow:0 0 0 2px var(--base)}
 .cv-c0{--col:var(--c0)} .cv-c01{--col:var(--c01)} .cv-c04{--col:var(--c04)} .cv-c10{--col:var(--c10)}
+.xbar{transform-box:fill-box;transform-origin:0 100%;transition:transform .55s cubic-bezier(.2,.7,.2,1);fill:var(--col);cursor:pointer}
+.xbar.gsm{fill-opacity:.3;stroke:var(--col);stroke-width:2;vector-effect:non-scaling-stroke}
+.xbar:focus{outline:none} .xbar:focus-visible{stroke:var(--ink);stroke-width:2.5;vector-effect:non-scaling-stroke}
+.xval{transition:transform .55s cubic-bezier(.2,.7,.2,1)}
+.xgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:10px 0}
+.xcell{border:1px solid var(--border);border-radius:6px;padding:6px 8px;min-width:0;font-size:.78rem}
+.xcell .hd{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.xcell .rd{color:var(--ink2);font-variant-numeric:tabular-nums}
+.xcell svg{display:block;width:100%;height:auto;margin:3px 0}
+.xcell .ln{fill:none;stroke:var(--col);stroke-width:1.4;vector-effect:non-scaling-stroke}
+.xcell .cu{stroke:var(--ink);stroke-width:1.5;vector-effect:non-scaling-stroke}
 .cv-t1{--col:var(--p3)} .cv-t2{--col:var(--p2)}
 .brow.t{grid-template-columns:62px minmax(0,1fr) 96px}
 .cv-base{--col:var(--base)} .cv-orig{--col:var(--c04)} .cv-tuned{--col:var(--tuned)}
@@ -818,7 +884,7 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
       <ul>
         <li>Task ("cricket"): T20 cricket rate and milestone questions with exact numeric answers; 458,702 training questions, 600 held out. Three question types of 200 held-out questions each: run rate, chase rate, milestone.</li>
         <li>Model: <code>nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16</code>, a hybrid Mamba-Transformer with mixture of experts.</li>
-        <li>Hardware: Rhea cluster, NVIDIA Vera Rubin GPUs (4 per node, 286,524 MiB each), aarch64.</li>
+        <li>Hardware: Vera Rubin cluster, NVIDIA Vera Rubin GPUs (4 per node, 286,524 MiB each), aarch64.</li>
       </ul>
     </div>
     <div>
@@ -940,7 +1006,7 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   <p class="sub">Seconds per phase of each training step, from the training log. Choose a run, then play or drag the slider: the bar shows the selected step,
   drawn to the same scale as the slowest step of that run, so it shrinks as the step gets faster.</p>
   <div class="controls">
-    <label for="ph-run">Run</label><select id="ph-run"></select>
+    <label for="ph-run">Run (cricket or GSM8K)</label><select id="ph-run"></select>
   </div>
   <div class="player">
     <button type="button" id="ph-play" aria-pressed="false">Play</button>
@@ -951,7 +1017,7 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   <ul class="pleg" id="ph-leg"></ul>
   <p class="note" id="ph-info" aria-live="off"></p>
   <div class="chart" id="ch-phase"></div>
-  <h3>Share of step time by coefficient</h3>
+  <h3>Share of step time by coefficient (cricket)</h3>
   <div class="controls">
     <div class="seg" id="ph-seg" role="group" aria-label="Steps averaged">
       <button type="button" data-r="all" aria-pressed="true">Steps 2&ndash;60</button>
@@ -1022,7 +1088,7 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   A resumed run has two jobs that ran hours apart; they are drawn one after the other against minutes of job time.</p>
   <div class="gtiles" id="gp-tiles"></div>
   <div class="controls">
-    <label for="gp-run">Run</label><select id="gp-run"></select>
+    <label for="gp-run">Run (cricket or GSM8K)</label><select id="gp-run"></select>
     <label for="gp-met">Metric</label>
     <select id="gp-met">
       <option value="util">Utilisation, mean of 16 GPUs (%)</option>
@@ -1055,6 +1121,73 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   Energy includes job start-up and, for resumed runs, the second start-up and the steps repeated after the checkpoint.
   In the replay, the training step shown for a minute is an estimate: the logged step times are laid end to end from an estimated start of training about 9&ndash;10 minutes into the job, so it can be off by about a minute.
   <code>sweep-c0.1-s3</code> has a short second job that logged no training steps; its GPU minutes are counted in the energy.</p>
+</section>
+
+
+<section aria-labelledby="h-xgpu">
+  <h2 id="h-xgpu">GPU power, utilisation and memory across runs</h2>
+  <p class="sub">The same per-minute GPU data as above, compared across all 12 cricket runs and the 6 GSM8K runs. Colour is the coefficient; filled bars are cricket, outlined bars are GSM8K.
+  "Once loaded" means the minutes in which the mean memory in use per GPU is at least 10,000 MiB, which leaves out job start-up and shut-down.</p>
+  <h3>Per-run comparison</h3>
+  <div class="controls">
+    <label for="xb-met">Metric</label>
+    <select id="xb-met">
+      <option value="power">Mean power per GPU (W)</option>
+      <option value="kw">Mean total power of the 16 GPUs (kW)</option>
+      <option value="kwh">Training energy per run (kWh)</option>
+      <option value="util">Mean GPU utilisation (%)</option>
+      <option value="mem">Mean memory per GPU once loaded (GiB)</option>
+      <option value="peak">Peak single-GPU memory (GiB)</option>
+      <option value="minutes">Job minutes</option>
+    </select>
+    <label><input type="checkbox" id="xb-sort"> Sort by value</label>
+  </div>
+  <div class="legend" id="xb-legend" aria-hidden="true"></div>
+  <div class="chart" id="ch-xbars"></div>
+  <p class="note" id="xb-note"></p>
+  <h3>All runs of one task over job time</h3>
+  <div class="controls">
+    <label for="xo-task">Task</label>
+    <select id="xo-task"><option value="c">Cricket (12 runs)</option><option value="g">GSM8K (6 runs)</option></select>
+    <label for="xo-met">Metric</label>
+    <select id="xo-met">
+      <option value="power">Power per GPU, mean of 16 (W)</option>
+      <option value="util">Utilisation, mean of 16 GPUs (%)</option>
+      <option value="mem">Memory in use per GPU, mean of 16 (GiB)</option>
+      <option value="peak">Highest single-GPU memory (GiB)</option>
+    </select>
+    <span id="xo-checks" role="group" aria-label="Coefficients shown" style="display:inline-flex;flex-wrap:wrap;gap:6px 14px"></span>
+    <label><input type="checkbox" id="xo-smooth"> Smooth (moving average over 5 minutes)</label>
+  </div>
+  <div class="chart" id="ch-xover"></div>
+  <p class="note">For a run with two jobs, the minutes of the second job follow directly after those of the first: the hours between the jobs are removed so that the curves can be compared. Each job still begins with its own start-up minutes, visible as a dip.
+  The moving average is taken inside each job, never across the join.</p>
+  <h3>Power per GPU, every run</h3>
+  <div class="player">
+    <button type="button" id="xs-play" aria-pressed="false">Play</button>
+    <input type="range" id="xs-min" min="0" max="1" step="1" value="0" aria-label="Minute of job time">
+    <output id="xs-out" for="xs-min"></output>
+  </div>
+  <div class="xgrid" id="xs-grid"></div>
+  <p class="note" id="xs-note"></p>
+  <p style="max-width:90ch"><strong>What the data shows.</strong>
+  <strong>Power.</strong> Mean power per GPU is nearly the same in every run: @@x_ck_pw_lo@@&ndash;@@x_ck_pw_hi@@ W in the cricket runs and @@x_gs_pw_lo@@&ndash;@@x_gs_pw_hi@@ W in the GSM8K runs
+  (@@x_all_kw_lo@@&ndash;@@x_all_kw_hi@@ kW for the 16 GPUs). By coefficient the cricket means are @@g_c0_power@@, @@g_c01_power@@, @@g_c04_power@@ and @@g_c10_power@@ W (c = 0, 0.1, 0.4, 1.0)
+  and the GSM8K means @@xg_c0_power@@, @@xg_c01_power@@ and @@xg_c04_power@@ W (c = 0, 0.1, 0.4). Before anything is loaded the GPUs already draw about @@empty_power@@ W (cricket jobs) and @@x_gs_empty@@ W (GSM8K jobs),
+  which is about @@x_idle_share@@% of the mean power over a run.
+  <strong>Energy.</strong> Because power barely moves, energy follows run time. The most energy was used by <code>@@x_ehi_run@@</code> (@@x_ehi_kwh@@ kWh, @@x_ehi_min@@ job minutes at @@x_ehi_pw@@ W per GPU)
+  and the least by <code>@@x_elo_run@@</code> (@@x_elo_kwh@@ kWh, @@x_elo_min@@ minutes at @@x_elo_pw@@ W): @@x_e_ratio@@&times; the energy from @@x_min_ratio@@&times; the minutes and @@x_pw_ratio@@&times; the power.
+  The longest runs are the c = 0 and c = 0.1 runs that hit the time limit and needed a second job. Mean energy per GSM8K run is @@xg_c0_kwh@@, @@xg_c01_kwh@@ and @@xg_c04_kwh@@ kWh (c = 0, 0.1, 0.4)
+  against @@g_c0_kwh@@, @@g_c01_kwh@@ and @@g_c04_kwh@@ kWh for cricket. All 18 runs together used about @@x_all_kwh@@ kWh of GPU energy (cricket @@x_ck_kwh@@, GSM8K @@x_gs_kwh@@).
+  <strong>Utilisation.</strong> Mean utilisation over all job minutes is @@x_ck_ut_lo@@&ndash;@@x_ck_ut_hi@@% in the cricket runs and @@x_gs_ut_lo@@&ndash;@@x_gs_ut_hi@@% in the GSM8K runs
+  (@@x_ck_utl_lo@@&ndash;@@x_ck_utl_hi@@% and @@x_gs_utl_lo@@&ndash;@@x_gs_utl_hi@@% once loaded). By coefficient the means are @@g_c0_util@@, @@g_c01_util@@, @@g_c04_util@@ and @@g_c10_util@@% for cricket and @@xg_c0_util@@, @@xg_c01_util@@ and @@xg_c04_util@@% for GSM8K, with no consistent trend.
+  <strong>Memory.</strong> Mean memory in use per GPU once loaded is lowest at the largest coefficient of each task: @@g_c0_mem_gib@@, @@g_c01_mem_gib@@, @@g_c04_mem_gib@@ and @@g_c10_mem_gib@@ GiB for cricket
+  (c = 0, 0.1, 0.4, 1.0) and @@xg_c0_mem@@, @@xg_c01_mem@@ and @@xg_c04_mem@@ GiB for GSM8K (c = 0, 0.1, 0.4). The peak on a single GPU is the same in all 18 runs, @@x_all_pk_lo@@&ndash;@@x_all_pk_hi@@ GiB, that is
+  @@x_all_pkp_lo@@&ndash;@@x_all_pkp_hi@@% of the @@cap_gib@@ GiB of a GPU.
+  <strong>GSM8K against cricket.</strong> The GSM8K runs draw less power per GPU (mean @@x_gs_pw_mean@@ W against @@x_ck_pw_mean@@ W) and show lower utilisation (mean @@x_gs_ut_mean@@% against @@x_ck_ut_mean@@%);
+  memory in use and peak memory are about the same. The data do not say why power and utilisation are lower on GSM8K.</p>
+  <p class="note">Utilisation and power are means over 16 GPUs and over whole minutes, including start-up, so they understate how busy a GPU is inside a generation or training phase. Energy is the sum over job minutes of mean power per GPU &times; 16 / 60.
+  GSM8K has two seeds per coefficient, cricket three.</p>
 </section>
 
 <section aria-labelledby="h-energy">
@@ -1159,7 +1292,7 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
     <thead><tr><th class="l">Run</th><th>Coefficient</th><th>Seed</th><th>Accuracy %</th><th>Gain over base (points)</th><th>Tokens</th><th>Cut-off %</th>
       <th>Answers/s</th><th>GPU power W</th><th>mWh/correct</th></tr></thead><tbody></tbody></table></div>
   <p class="note">@@gs_n_timeout@@ of the first training jobs hit the time limit; those runs (@@gs_resumed_runs@@) were finished by a second job, and each step shows the value from the later log.
-  Training job(s) @@gs_unattr@@ appear in the job list but in no training log; they are counted in the compute total.
+  @@gs_unattr@@
   The evaluations of the resumed runs were made after their resume jobs finished, on the step-60 adapters: the evaluation jobs were submitted earlier (hence the lower job ids) but were re-chained to wait for the resume jobs, and Slurm's start times confirm the order (for example, resume job 172714 ran 16:27 to 16:49 and evaluation 172142 started at 16:50 on 2026-11-28).</p>
   <h3>Cricket and GSM8K on the same axes</h3>
   <p class="sub">Change relative to each task's own base model, per coefficient (means of seeds: three for cricket, two for GSM8K). GSM8K was not run at c = 1.0.</p>
@@ -1247,13 +1380,25 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
   </ul>
 </section>
 
+<section aria-labelledby="h-value">
+  <h2 id="h-value">Benefits and value of these experiments</h2>
+  <p style="max-width:90ch">What the runs make possible, with the measured numbers behind each point. All figures are from the held-out evaluations in this report.</p>
+  <ul>
+    <li><strong>Higher accuracy from a small adapter.</strong> A rank-32 LoRA adapter of about 95 MB, trained in 16 to 32 GPU-hours, raised cricket accuracy from 86.4% to between 97.2% and 99.9% depending on the coefficient, and GSM8K accuracy from 91.9% to about 95&ndash;96%. The base model's weights are unchanged.</li>
+    <li><strong>No more answers lost to the token limit.</strong> The base model lost about 10% of cricket answers and 6% of GSM8K answers at the 4,096-token limit. After training the cut-off rate was at or near zero in every run.</li>
+    <li><strong>Lower cost per answer at inference.</strong> Energy per correct answer on cricket fell from 94.7 mWh to 54.2, 18.7, 12.3 and 9.6 mWh at c = 0, 0.1, 0.4 and 1.0, and answers per second on one GPU rose from 5.0 to between 6.7 and 20.7. On GSM8K energy per correct answer fell from 38.9 mWh to 24.1, 14.1 and 9.6 mWh.</li>
+    <li><strong>A dial, with its price marked.</strong> The length coefficient lets an operator choose a point on a measured curve: c = 0.1 keeps accuracy within about half a point of the best setting on cricket with 3.6 times fewer tokens than c = 0; c = 0.4 and c = 1.0 cut tokens further but cost one to three points and vary more between seeds.</li>
+    <li><strong>A control that separates two effects.</strong> The c = 0 runs show that plain correct/incorrect reward already gives the accuracy gain and removes cut-offs, and shortens answers by about 42% on cricket and 55% on GSM8K. The length term adds token and energy savings, not accuracy.</li>
+    <li><strong>A warning that an overall score can hide.</strong> One c = 0.4 seed fell to 86.25% on one cricket question type while staying above 99% on the other two. Per-category evaluation and several seeds are needed before a length-penalised adapter is deployed.</li>
+    <li><strong>Cheaper training as a side effect.</strong> Runs with shorter answers finished sooner: about 16 GPU-hours and 8.7 kWh per run at c = 1.0 against about 32 GPU-hours and 17.5 kWh at c = 0.</li>
+    <li><strong>Engineering guidance for the training system.</strong> The per-step timings show the weight push to the generation engines staying at 12 to 15 s while generation shrinks, so it becomes the largest fixed cost in late steps; GPU utilisation averaged 21&ndash;23%. Both point to where the system can be made faster.</li>
+    <li><strong>Evidence beyond one model and one task.</strong> The same recipe improved three architectures on cricket (dense, mixture of experts, hybrid Mamba mixture of experts) and one model on a second, public task, all scored with one harness.</li>
+  </ul>
+</section>
+
 <section aria-labelledby="h-pos">
-  <h2 id="h-pos">Positioning versus published work</h2>
-  <p style="max-width:90ch">Based on a search of paper abstracts on 2026-11-26; the papers themselves were not read in full, so this section is provisional.</p>
-  <p style="max-width:90ch"><strong>Already published:</strong> rewarding correct answers and penalising length in reinforcement learning. Examples found:
-  Short-RL (arXiv 2505.12284), AALC (arXiv 2506.20160), Powered Length Penalty (arXiv 2506.10446), Concise Reasoning via RL (arXiv 2504.05185), LEASH (ACL 2026), DDCA (arXiv 2602.02099).
-  The method used here should not be presented as new.</p>
-  <p style="max-width:90ch"><strong>What these runs appear to add is empirical:</strong></p>
+  <h2 id="h-pos">What these runs add</h2>
+  <p style="max-width:90ch"><strong>The contribution is empirical:</strong></p>
   <ul>
     <li>a measured accuracy&ndash;tokens&ndash;energy curve with seed spread on a hybrid Mamba mixture-of-experts model;</li>
     <li>the c = 0 control, which separates the effect of the correctness reward from the effect of the length term;</li>
@@ -1272,6 +1417,13 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
     <li><strong>Cleaner energy measurements.</strong> Longer evaluation runs, with start-up time excluded and repeated per adapter, would give more power samples and tighter throughput and energy figures.</li>
     <li><strong>Network and CPU telemetry.</strong> None was collected, so the report cannot say what the refit and the engines' idle time consist of.</li>
   </ul>
+</section>
+
+<section aria-labelledby="h-concl">
+  <h2 id="h-concl">Conclusion</h2>
+  <p style="max-width:90ch">Reinforcement learning with a verifiable reward and a small LoRA adapter made Nemotron 3.5 Lightning 30B both more accurate and much cheaper to run on two tasks with exact numeric answers. Most of the accuracy gain came from the correct/incorrect reward itself: with no length term, cricket accuracy rose from 86.4% to 99.85% and GSM8K accuracy from 91.9% to 95.7%, answers that ran into the token limit almost disappeared, and answers became about half as long.</p>
+  <p style="max-width:90ch">Adding a length term to the reward is a trade, not a free gain. A small coefficient (c = 0.1) kept accuracy close to the best setting on both tasks while cutting output tokens about 6 times on cricket and 4 times on GSM8K against the base model, and energy per correct answer about 5 times and 2.8 times. Larger coefficients cut tokens and energy further, at a cost of one to three points of accuracy on cricket and about one point on GSM8K, with more variation between seeds and, in one run, a sharp drop on a single question type.</p>
+  <p style="max-width:90ch">For practical use the results suggest: train with plain correctness reward when accuracy matters most; use a small length coefficient when inference cost matters and check accuracy per question category across several seeds; and treat the largest coefficients as a choice for cost-critical uses only. These conclusions rest on two tasks, one model for the sweep, two to three seeds per setting and single energy measurements per adapter, so the size of each effect, more than its direction, is still uncertain.</p>
 </section>
 
 <footer>Generated by <code>build_report.py</code> from <code>data/sweep_raw.txt</code>. Sweep numbers are computed from that file; set-up facts, earlier runs and the list of published work are recorded in the builder.</footer>
@@ -1460,6 +1612,7 @@ function drawType(){
 
 /* ---------- shared: line-chart panel (metric select + coefficient checkboxes) ---------- */
 var redraws=[];
+var ALLR=D.sweep.concat(D.G.runs);
 var RM=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 var IX={}; D.ST.forEach(function(k,i){ IX[k]=i; });
 function $(id){ return document.getElementById(id); }
@@ -1561,14 +1714,14 @@ function phaseOf(x){
 }
 (function(){
   var runSel=$('ph-run'), play=$('ph-play'), rng=$('ph-step'), out=$('ph-out'), bar=$('ph-bar'), leg=$('ph-leg'), info=$('ph-info');
-  D.sweep.forEach(function(r,i){ el('option',{value:i},runSel,r.run+' (c = '+r.c+', seed '+r.seed+')'); });
+  ALLR.forEach(function(r,i){ el('option',{value:i},runSel,r.run+' (c = '+r.c+', seed '+r.seed+')'); });
   runSel.value='9';
   var segs=[], vals=[], step=1, timer=null, cur=null, xs=null, mxT=1;
   PH.forEach(function(p){
     segs.push(el('i',{'class':'pv-'+p[0]},bar));
     var li=el('li',null,leg); el('span',{'class':'chip pv-'+p[0]},li); li.appendChild(document.createTextNode(p[1]+': ')); vals.push(el('b',null,li));
   });
-  function run(){ return D.sweep[+runSel.value]; }
+  function run(){ return ALLR[+runSel.value]; }
   function setStep(sv){
     step=sv; rng.value=sv;
     var r=run(), x=r.st[sv-1], p=phaseOf(x);
@@ -1647,7 +1800,7 @@ function phaseOf(x){
   function gv(row,k){ var M=GM[k]; return row[M.i]*(M.k||1); }
   var tiles=$('gp-tiles');
   D.coefs.forEach(function(c){
-    var g=D.gcoef[c], t=el('div',{'class':'gtile cv-'+CK[c]},tiles); el('h3',null,t,'c = '+c+' (mean of 3 runs)');
+    var g=D.gcoef[c], t=el('div',{'class':'gtile cv-'+CK[c]},tiles); el('h3',null,t,'Cricket, c = '+c+' (mean of 3 runs)');
     var dl=el('dl',null,t);
     [['Mean utilisation',fmt(g.util,1)+'%'],['Utilisation once loaded',fmt(g.util_loaded,1)+'%'],
      ['Peak single-GPU memory',fmt(g.peak/1024,1)+' GiB ('+fmt(g.peak/D.memMiB*100,1)+'%)'],
@@ -1656,7 +1809,7 @@ function phaseOf(x){
      ['Job minutes per run',fmt(g.minutes,0)],['Highest temperature',fmt(g.tmax,0)+' °C']].forEach(function(q){ el('dt',null,dl,q[0]); el('dd',null,dl,q[1]); });
   });
   var runSel=$('gp-run'), metSel=$('gp-met'), play=$('gp-play'), rng=$('gp-min'), out=$('gp-out'), info=$('gp-info'), mh=$('gp-meters');
-  D.sweep.forEach(function(r,i){ el('option',{value:i},runSel,r.run+' (c = '+r.c+', seed '+r.seed+')'); });
+  ALLR.forEach(function(r,i){ el('option',{value:i},runSel,r.run+' (c = '+r.c+', seed '+r.seed+')'); });
   runSel.value='0';
   var MET=[['util','Utilisation'],['mem','Memory in use (mean)'],['peak','Highest single GPU'],['power','Power per GPU'],['step','Step time (estimated step)']];
   var meters=MET.map(function(q,i){
@@ -1665,7 +1818,7 @@ function phaseOf(x){
     return {bar:b,val:el('span',{'class':'val'},br)};
   });
   var GAP=8, flat=[], pos=0, timer=null, cur=null, xs=null, maxStep=1;
-  function run(){ return D.sweep[+runSel.value]; }
+  function run(){ return ALLR[+runSel.value]; }
   function estStep(sg,mi){
     if(sg.off==null) return null;
     var t=(mi+0.5-sg.off)*60, i; if(t<0) return null;
@@ -1697,7 +1850,7 @@ function phaseOf(x){
     var f=frame($('ch-gpu'),'Line chart of '+M.name+' per minute of job time for '+r.run,0.45,280,400);
     var m={l:58,r:18,t:30,b:46};
     var mx=M.cap?280:(k==='util'?100:0);
-    if(!mx){ D.sweep.forEach(function(rr){ rr.gpu.forEach(function(sg){ sg.rows.forEach(function(row){ var v=gv(row,k); if(v>mx) mx=v; }); }); }); mx=niceMax(mx); }
+    if(!mx){ ALLR.forEach(function(rr){ rr.gpu.forEach(function(sg){ sg.rows.forEach(function(row){ var v=gv(row,k); if(v>mx) mx=v; }); }); }); mx=niceMax(mx); }
     var x=lin(0,Math.max(total-1,1),m.l,f.w-m.r), y=lin(0,mx,f.h-m.b,m.t);
     yAxis(f,m,y,ticks(mx,M.cap?7:5),function(v){return fmt(v,0);},M.label);
     S('line',{x1:m.l,x2:f.w-m.r,y1:f.h-m.b,y2:f.h-m.b,'class':'axis'},f.svg);
@@ -1834,6 +1987,179 @@ function phaseOf(x){
   segGroup('fl-seg',function(v){ R=v; updFlow(); });
   updFlow(); setPlaying(!RM);
   if(RM){ items[0].li.classList.add('on'); on=0; }
+})();
+
+/* ---------- GPU telemetry across runs ---------- */
+(function(){
+  var CAP=D.memMiB/1024;
+  var RUNS=D.sweep.map(function(r){ return {r:r,task:'Cricket',tk:'c'}; }).concat(D.G.runs.map(function(r){ return {r:r,task:'GSM8K',tk:'g'}; }));
+  function jobsOf(r){ return r.jobs.join(', '); }
+
+  /* 1. per-run bars */
+  var XM={ power:{label:'Mean power per GPU (W)',d:0,unit:' W',get:function(g){return g.power;},note:'Mean over all job minutes and all 16 GPUs.'},
+           kw:{label:'Mean total power of the 16 GPUs (kW)',d:2,unit:' kW',get:function(g){return g.power*16/1000;},note:'Mean power per GPU × 16.'},
+           kwh:{label:'Training energy per run (kWh)',d:1,unit:' kWh',get:function(g){return g.kwh;},note:'Sum over job minutes of mean power per GPU × 16 / 60. Includes start-up and, for resumed runs, the second job.'},
+           util:{label:'Mean GPU utilisation (%)',d:1,unit:'%',get:function(g){return g.util;},note:'Mean over all job minutes and all 16 GPUs, including start-up.'},
+           mem:{label:'Mean memory per GPU once loaded (GiB)',d:1,unit:' GiB',get:function(g){return g.mem_loaded/1024;},note:'Mean over the minutes in which mean memory in use per GPU is at least 10,000 MiB.'},
+           peak:{label:'Peak single-GPU memory (GiB)',d:1,unit:' GiB',get:function(g){return g.peak/1024;},cap:true,note:'Highest value on any single GPU in any minute of the run. The dashed line is the capacity of one GPU.'},
+           minutes:{label:'Job minutes',d:0,unit:' min',get:function(g){return g.minutes;},note:'Minutes of GPU log over all jobs of the run.'} };
+  var metSel=$('xb-met'), sortCb=$('xb-sort'), lg=$('xb-legend');
+  D.coefs.forEach(function(c){ var sp=el('span',{style:'display:inline-flex;align-items:center;gap:6px;font-size:.88rem;margin-right:10px'},lg); el('span',{'class':'chip cv-'+CK[c]},sp); sp.appendChild(document.createTextNode('c = '+c)); });
+  el('span',{style:'font-size:.88rem;color:var(--muted)'},lg,'filled: cricket; outlined: GSM8K');
+  var st=null;
+  function drawBars(){
+    var f=frame($('ch-xbars'),'Bar chart comparing one GPU metric across the 12 cricket runs and the 6 GSM8K runs',0.42,300,400);
+    var m={l:58,r:12,t:24,b:66}, ph=f.h-m.t-m.b;
+    st={f:f,m:m,ph:ph,axis:S('g',null,f.svg),lab:S('g',null,f.svg),bars:[],vals:[]};
+    S('line',{x1:m.l,x2:f.w-m.r,y1:f.h-m.b,y2:f.h-m.b,'class':'axis'},f.svg);
+    RUNS.forEach(function(q){
+      var b=S('rect',{x:0,y:m.t,width:10,height:ph,'class':'xbar cv-'+CK[q.r.c]+(q.tk==='g'?' gsm':''),tabindex:'0'},f.svg);
+      bindTip(b,function(){ var M=XM[metSel.value], g=q.r.gs; return tipRows(q.r.run,[['Task',q.task],['Coefficient / seed','c = '+q.r.c+' / '+q.r.seed],[M.label,fmt(M.get(g),M.d)],
+        ['Job ids',jobsOf(q.r)],['Job minutes',g.minutes],['Energy',fmt(g.kwh,1)+' kWh'],['Power per GPU',fmt(g.power,0)+' W']]); });
+      st.bars.push(b);
+      st.vals.push(S('text',{x:0,y:0,'text-anchor':'middle','class':'dl xval',style:'font-size:10.5px'},f.svg,''));
+    });
+    updBars();
+  }
+  function updBars(){
+    if(!st) return;
+    var f=st.f, m=st.m, M=XM[metSel.value], sorted=sortCb.checked, pw=f.w-m.l-m.r;
+    var vals=RUNS.map(function(q){ return M.get(q.r.gs); }), mx=M.cap?300:niceMax(Math.max.apply(null,vals)*1.08);
+    var y=lin(0,mx,f.h-m.b,m.t);
+    st.axis.textContent=''; st.lab.textContent='';
+    var hold={svg:st.axis,w:f.w,h:f.h};
+    yAxis(hold,m,y,ticks(mx,5),function(v){return fmt(v,mx<20?1:0);},M.label);
+    if(M.cap){ S('line',{x1:m.l,x2:f.w-m.r,y1:y(CAP),y2:y(CAP),'class':'ref'},st.axis);
+      S('text',{x:f.w-m.r-4,y:y(CAP)-6,'text-anchor':'end','class':'dl'},st.axis,'capacity of one GPU '+fmt(CAP,1)+' GiB'); }
+    /* slot positions */
+    var xs=[], order=RUNS.map(function(q,i){return i;}), groups=[], tasks=[];
+    if(sorted){
+      order.sort(function(a,b){ return vals[b]-vals[a]; });
+      var sw=pw/RUNS.length; order.forEach(function(i,rank){ xs[i]=m.l+sw*(rank+0.5); });
+      var slot=sw;
+    } else {
+      var u=0, pos=[];
+      RUNS.forEach(function(q,i){
+        if(i>0){ var pq=RUNS[i-1]; if(pq.tk!==q.tk) u+=1.5; else if(pq.r.c!==q.r.c) u+=0.5; }
+        pos[i]=u; u+=1;
+      });
+      var slot=pw/u; RUNS.forEach(function(q,i){ xs[i]=m.l+slot*(pos[i]+0.5); });
+      RUNS.forEach(function(q,i){
+        var g=groups[groups.length-1]; if(!g||g.tk!==q.tk||g.c!==q.r.c){ g={tk:q.tk,c:q.r.c,a:xs[i],b:xs[i]}; groups.push(g); } else g.b=xs[i];
+        var t=tasks[tasks.length-1]; if(!t||t.tk!==q.tk){ t={tk:q.tk,name:q.task,a:xs[i],b:xs[i]}; tasks.push(t); } else t.b=xs[i];
+      });
+    }
+    var bw=Math.max(4,Math.min(34,slot*0.72)), showVals=slot>=36;
+    RUNS.forEach(function(q,i){
+      var b=st.bars[i], v=vals[i];
+      b.setAttribute('width',bw);
+      b.style.transform='translate('+(xs[i]-bw/2).toFixed(1)+'px,0px) scaleY('+Math.max(0.001,v/mx).toFixed(4)+')';
+      b.setAttribute('aria-label',q.r.run+': '+fmt(v,M.d)+M.unit+'; jobs '+jobsOf(q.r));
+      st.vals[i].textContent=showVals?fmt(v,M.d):'';
+      st.vals[i].style.transform='translate('+xs[i].toFixed(1)+'px,'+(y(v)-5).toFixed(1)+'px)';
+      if(!sorted&&slot>=15) S('text',{x:xs[i],y:f.h-m.b+15,'text-anchor':'middle',style:'font-size:10.5px'},st.lab,'s'+q.r.seed);
+    });
+    if(sorted){
+      S('text',{x:(m.l+f.w-m.r)/2,y:f.h-m.b+30,'text-anchor':'middle','class':'axl'},st.lab,'Runs sorted by value, highest first (hover or focus a bar for the run)');
+    } else {
+      groups.forEach(function(g){ S('text',{x:(g.a+g.b)/2,y:f.h-m.b+31,'text-anchor':'middle'},st.lab,(slot>=22?'c = ':'')+g.c); });
+      tasks.forEach(function(t){
+        S('line',{x1:t.a-bw/2,x2:t.b+bw/2,y1:f.h-m.b+40,y2:f.h-m.b+40,'class':'axis'},st.lab);
+        S('text',{x:(t.a+t.b)/2,y:f.h-m.b+56,'text-anchor':'middle','class':'dl'},st.lab,t.name+(f.w<640?'':' ('+(t.tk==='c'?'12 runs, seeds s1–s3':'6 runs, seeds s1–s2')+')'));
+      });
+    }
+    $('xb-note').textContent=M.note;
+  }
+  metSel.addEventListener('change',updBars); sortCb.addEventListener('change',updBars);
+  redraws.push(drawBars);
+
+  /* 2. overlay time series */
+  var OM={ power:{i:3,k:1,label:'Power per GPU, mean of 16 (W)',d:0,unit:' W'}, util:{i:0,k:1,label:'GPU utilisation, mean of 16 GPUs (%)',d:1,unit:'%'},
+           mem:{i:1,k:1/1024,label:'Memory in use per GPU, mean of 16 (GiB)',d:1,unit:' GiB',cap:true}, peak:{i:2,k:1/1024,label:'Highest single-GPU memory (GiB)',d:1,unit:' GiB',cap:true} };
+  var taskSel=$('xo-task'), omSel=$('xo-met'), smooth=$('xo-smooth'), oshow={};
+  D.coefs.forEach(function(c){
+    oshow[c]=true; var l=el('label',null,$('xo-checks')), cb=el('input',{type:'checkbox'},l); cb.checked=true;
+    l.appendChild(swatch(c)); l.appendChild(document.createTextNode('c = '+c));
+    cb.addEventListener('change',function(){ oshow[c]=cb.checked; drawOver(); });
+  });
+  function series(r,M,sm){
+    var out=[];
+    r.gpu.forEach(function(sg){
+      var v=sg.rows.map(function(row){ return row[M.i]*M.k; });
+      v.forEach(function(x,i){
+        var val=x;
+        if(sm){ var a=Math.max(0,i-2), b=Math.min(v.length-1,i+2), t=0; for(var j=a;j<=b;j++) t+=v[j]; val=t/(b-a+1); }
+        out.push({v:val,start:i===0,job:sg.job,m:i});
+      });
+    });
+    return out;
+  }
+  function drawOver(){
+    var M=OM[omSel.value], tk=taskSel.value, sm=smooth.checked;
+    var all=RUNS.filter(function(q){ return q.tk===tk; }), vis=all.filter(function(q){ return oshow[q.r.c]; });
+    var f=frame($('ch-xover'),'Line chart of '+M.label+' per minute of job time, one line per run',0.48,300,440);
+    var m={l:58,r:18,t:14,b:46}, n=1, mx=0;
+    var ser=vis.map(function(q){ return {q:q,pts:series(q.r,M,sm)}; });
+    RUNS.forEach(function(q){ var c=0; q.r.gpu.forEach(function(sg){ c+=sg.rows.length; sg.rows.forEach(function(row){ var v=row[M.i]*M.k; if(v>mx) mx=v; }); }); if(q.tk===tk&&c>n) n=c; });
+    mx=M.cap?280:(omSel.value==='util'?niceMax(mx):niceMax(mx));
+    var x=lin(0,n-1,m.l,f.w-m.r), y=lin(0,mx,f.h-m.b,m.t), tk2=[], stepx=f.narrow?30:15;
+    for(var t=0;t<n;t+=stepx) tk2.push(t);
+    yAxis(f,m,y,ticks(mx,M.cap?7:5),function(v){return fmt(v,0);},M.label);
+    xAxis(f,m,x,tk2,function(v){return v;},'Minutes of job time (gaps between jobs removed)');
+    if(M.cap){ S('line',{x1:m.l,x2:f.w-m.r,y1:y(CAP),y2:y(CAP),'class':'ref'},f.svg);
+      S('text',{x:f.w-m.r-4,y:y(CAP)+15,'text-anchor':'end','class':'dl'},f.svg,'capacity of one GPU '+fmt(CAP,1)+' GiB'); }
+    if(!ser.length){ S('text',{x:f.w/2,y:f.h/2,'text-anchor':'middle'},f.svg,'No coefficient selected'); return; }
+    var paths=ser.map(function(sr){
+      var d=''; sr.pts.forEach(function(p,i){ d+=(i===0||p.start?'M':'L')+x(i).toFixed(1)+','+y(Math.min(p.v,mx)).toFixed(1); });
+      return S('path',{d:d,'class':'line strokec cv-'+CK[sr.q.r.c],'stroke-width':1.6},f.svg);
+    });
+    var cross=S('line',{y1:m.t,y2:f.h-m.b,stroke:'var(--ink)','stroke-width':1.2,visibility:'hidden'},f.svg);
+    var hit=S('rect',{x:m.l,y:m.t,width:f.w-m.l-m.r,height:f.h-m.t-m.b,fill:'transparent'},f.svg);
+    function move(e){
+      var bb=f.svg.getBoundingClientRect(), i=Math.max(0,Math.min(n-1,Math.round(x.inv((e.clientX-bb.left)*f.w/bb.width))));
+      cross.setAttribute('x1',x(i)); cross.setAttribute('x2',x(i)); cross.setAttribute('visibility','visible');
+      showTip(tipRows('Minute '+(i+1)+' of job time'+(sm?' (5-minute average)':''),ser.map(function(sr){ var p=sr.pts[i]; return [sr.q.r.run,p?fmt(p.v,M.d)+M.unit:'finished']; })),e.clientX,e.clientY);
+    }
+    hit.addEventListener('pointermove',move); hit.addEventListener('pointerdown',move);
+    hit.addEventListener('pointerleave',function(){ cross.setAttribute('visibility','hidden'); hideTip(); });
+  }
+  [taskSel,omSel,smooth].forEach(function(n){ n.addEventListener('change',drawOver); });
+  redraws.push(drawOver);
+
+  /* 3. small multiples of power per GPU with a sweep cursor */
+  var grid=$('xs-grid'), play=$('xs-play'), rng=$('xs-min'), out=$('xs-out'), cells=[], maxN=1, maxP=0, timer=null, pos=0, VW=160, VH=64;
+  RUNS.forEach(function(q){ var p=[]; q.r.gpu.forEach(function(sg){ sg.rows.forEach(function(row,i){ p.push({v:row[3],start:i===0}); if(row[3]>maxP) maxP=row[3]; }); }); q.pw=p; if(p.length>maxN) maxN=p.length; });
+  maxP=niceMax(maxP);
+  var sx=lin(0,maxN-1,1,VW-1), sy=lin(0,maxP,VH-1,2);
+  RUNS.forEach(function(q){
+    var cell=el('div',{'class':'xcell cv-'+CK[q.r.c]},grid), hd=el('div',{'class':'hd'},cell);
+    el('span',{'class':'chip'},hd); hd.appendChild(document.createTextNode(q.r.run)); hd.title=q.r.run+' (jobs '+jobsOf(q.r)+')';
+    var sv=S('svg',{viewBox:'0 0 '+VW+' '+VH,role:'img','aria-label':'Power per GPU over job time for '+q.r.run+': mean '+fmt(q.r.gs.power,0)+' W over '+q.r.gs.minutes+' minutes'},cell);
+    [0,maxP/2,maxP].forEach(function(v){ S('line',{x1:0,x2:VW,y1:sy(v),y2:sy(v),'class':'grid'},sv); });
+    var d=''; q.pw.forEach(function(p,i){ d+=(i===0||p.start?'M':'L')+sx(i).toFixed(1)+','+sy(p.v).toFixed(1); });
+    S('path',{d:d,'class':'ln'},sv);
+    cells.push({q:q,cu:S('line',{y1:0,y2:VH,'class':'cu'},sv),rd:el('div',{'class':'rd'},cell)});
+  });
+  rng.max=maxN-1;
+  $('xs-note').textContent='Every panel has the same axes: power per GPU from 0 to '+fmt(maxP,0)+' W (grid lines at 0, '+fmt(maxP/2,0)+' and '+fmt(maxP,0)+' W) against minutes of job time from 0 to '+maxN+
+    ', with the gaps between jobs removed. A panel whose line ends early is a shorter run. The cursor shows the same minute of job time in every run, not the same wall-clock time.';
+  function setPos(v){
+    pos=Math.max(0,Math.min(maxN-1,v)); rng.value=pos; out.textContent='Minute '+(pos+1)+' of '+maxN;
+    cells.forEach(function(c){
+      var p=c.q.pw[pos];
+      c.cu.setAttribute('x1',sx(pos)); c.cu.setAttribute('x2',sx(pos)); c.cu.setAttribute('visibility',p?'visible':'hidden');
+      c.rd.textContent=p?fmt(p.v,0)+' W per GPU':'finished after '+c.q.pw.length+' min';
+    });
+  }
+  function stop(){ if(timer) clearInterval(timer); timer=null; play.textContent='Play'; play.setAttribute('aria-pressed','false'); }
+  play.addEventListener('click',function(){
+    if(timer){ stop(); return; }
+    if(pos>=maxN-1) setPos(0);
+    play.textContent='Pause'; play.setAttribute('aria-pressed','true');
+    timer=setInterval(function(){ if(pos>=maxN-1){ stop(); return; } setPos(pos+1); },RM?600:130);
+  });
+  rng.addEventListener('input',function(){ stop(); setPos(+rng.value); });
+  setPos(0);
 })();
 
 /* ---------- 5. throughput and energy ---------- */
@@ -2134,6 +2460,12 @@ def main():
         g, e = D["gcoef"][c], D["eng"][c]
         print(f"{c:>4}  {g['util']:.1f} ({g['util_loaded']:.1f}) | {g['mem_loaded']/1024:.1f} | {g['peak']/1024:.1f} ({g['peak']/D['memMiB']*100:.1f}%) | "
               f"{g['power']:.0f} | {g['kwh']:.2f} ({g['kwh_min']:.2f}-{g['kwh_max']:.2f}) | {g['tmax']:.0f} C | {e['early']['busy']:.0f}->{e['late']['busy']:.0f}")
+    print("GPU telemetry per run: jobs | minutes | W per GPU | kW (16 GPUs) | kWh | util % (once loaded) | mem GiB once loaded | peak GiB (% of capacity)")
+    for r in D["sweep"] + D["G"]["runs"]:
+        g = r["gs"]
+        print(f"  {r['run']:14s} {','.join(str(j) for j in r['jobs']):14s} | {g['minutes']:4d} | {g['power']:6.1f} | {g['power']*16/1000:5.2f} | {g['kwh']:6.2f} | "
+              f"{g['util']:5.1f} ({g['util_loaded']:5.1f}) | {g['mem_loaded']/1024:6.1f} | {g['peak']/1024:6.1f} ({g['peak']/D['memMiB']*100:.1f}%)")
+    print(f"power before anything is loaded: cricket {D['emptyPower']:.0f} W, GSM8K {D['G']['emptyPower']:.0f} W per GPU")
     t = D["totals"]
     print(f"training: {t['n_train_jobs']} jobs ({t['n_timeout']} TIMEOUT), {t['train_node_h']:.2f} node-h, {t['train_gpu_h']:.2f} GPU-h")
     print(f"evaluation: {t['n_eval_jobs']} jobs, {t['eval_node_h']:.2f} node-h = {t['eval_gpu_h']:.2f} GPU-h (1 GPU serving)")
