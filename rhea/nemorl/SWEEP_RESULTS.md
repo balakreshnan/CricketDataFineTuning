@@ -57,3 +57,88 @@ Same model, recipe and harness; data from the original GSM8K release converted b
 | 0.4 | 2 | 95.68% | 101 | 0.00% | 27.2 | 9.5 |
 
 Means over the two seeds: coefficient 0: 95.73%, 352 tokens; 0.1: 95.98%, 188 tokens; 0.4: 95.03%, 95 tokens.
+
+## Answer repetition in two coefficient-0.4 runs (found 2026-11-29)
+
+`sweep-c0.4-s2` (cricket) and `gsm8k-c0.4-s3` (GSM8K) often repeat the closing reasoning marker and the answer, for
+example `...</think>3\nFinal answer: 3</think>3\nFinal answer: 3`. The evaluation server (vLLM with the `nemotron_v3`
+reasoning parser) removes the markers, the copies run together ("Final answer: 33") and the exact check fails.
+None of the other 14 adapters checked shows a single such answer.
+
+| Run | NeMo Gym harness (parsed output) | Wrong answers that are the correct number doubled | Raw text, one answer per question (`nemotron/raw_probe.sbatch`) |
+|---|---|---|---|
+| `sweep-c0.4-s2` | 95.12% of 2,400 | 108 of 117 | 99.17% of 600 (job 179186) |
+| `gsm8k-c0.4-s3` | 79.28% of 5,276 | 707 of 1,093 | 91.81% of 1,319 (job 179185) |
+
+The training reward did not penalise the repetition (the training-side parser scored these answers as correct). In the
+raw text of `gsm8k-c0.4-s3`, 1,318 of 1,319 answers contain "Final answer" more than once. So the low harness scores
+are an output-format defect that appears under a length term, not wrong arithmetic; a served answer would still show
+the repeated text.
+
+## Extra seeds and adaptive baselines (2026-11-29)
+
+Same recipe and harness as above. All runs had finished and been evaluated by 13:00 PST on 2026-11-29.
+
+"Doubled" = wrong answers whose parsed number is the correct number written two or three times in a row (the answer
+repetition described in the previous section). "If counted" = accuracy if those were scored as correct; it is an
+estimate from the harness output, not a re-evaluation.
+
+### Cricket (600 questions x 4 answers)
+
+| Run | Setting | Accuracy | Avg tokens | Answers per second | mWh per correct | Doubled / wrong | If counted |
+|---|---|---|---|---|---|---|---|
+| `sweep-c0.1-s4` | fixed 0.1 | 98.46% | 192 | 15.3 | 15.7 | 0 / 37 | |
+| `sweep-c0.1-s5` | fixed 0.1 | 99.75% | 278 | 13.2 | 20.4 | 0 / 6 | |
+| `sweep-c0.4-s4` | fixed 0.4 | 99.38% | 200 | 15.7 | 14.9 | 0 / 15 | |
+| `sweep-c0.4-s5` | fixed 0.4 | 99.29% | 129 | 17.3 | 11.0 | 0 / 17 | |
+| `gated-c0.4-s1` | accuracy gate | 99.33% | 96 | 18.9 | 9.9 | 0 / 16 | |
+| `gated-c0.4-s2` | accuracy gate | 98.92% | 83 | 20.5 | 9.8 | 0 / 26 | |
+| `gated-c0.4-s3` | accuracy gate | 98.46% | 167 | 15.9 | 14.8 | 26 / 37 | 99.54% |
+| `lagr-c0-s1` | target-length controller | 99.71% | 128 | 17.1 | 12.5 | 0 / 7 | |
+| `lagr-c0-s2` | target-length controller | 99.17% | 90 | 18.6 | 11.0 | 0 / 20 | |
+| `lagr-c0-s3` | target-length controller | 98.46% | 107 | 17.9 | 11.9 | 0 / 37 | |
+
+Means on cricket with all seeds so far:
+
+| Setting | Seeds | Accuracy (min to max) | Avg tokens |
+|---|---|---|---|
+| Fixed 0 | 3 | 99.85% (99.79 to 99.88) | 925 |
+| Fixed 0.1 | 5 | 99.28% (98.46 to 99.88) | 248 |
+| Fixed 0.4 | 5 | 98.05% (95.12 to 99.62) | 140 |
+| Fixed 1.0 | 3 | 98.50% (97.50 to 99.67) | 74 |
+| Accuracy gate (0.4 while step accuracy >= 95%) | 3 | 98.90% (98.46 to 99.33) | 115 |
+| Target-length controller (target 256 tokens) | 3 | 99.11% (98.46 to 99.71) | 108 |
+
+### GSM8K (1,319 questions x 4 answers)
+
+| Run | Setting | Accuracy | Avg tokens | Answers per second | mWh per correct | Doubled / wrong | If counted |
+|---|---|---|---|---|---|---|---|
+| `gsm8k-c0-s3` | fixed 0 | 95.73% | 434 | 13.4 | 27.6 | 0 / 225 | |
+| `gsm8k-c0.1-s3` | fixed 0.1 | 49.15% | 219 | 21.2 | 27.8 | 2,424 / 2,683 | 95.09% |
+| `gsm8k-c0.4-s3` | fixed 0.4 | 79.28% | 119 | 25.9 | 12.2 | 707 / 1,093 | 92.68% |
+| `gsm8k-gated-c0.4-s1` | accuracy gate | 95.32% | 189 | 20.1 | 14.1 | 0 / 247 | |
+| `gsm8k-gated-c0.4-s2` | accuracy gate | 95.32% | 110 | 26.4 | 9.4 | 1 / 247 | |
+| `gsm8k-lagr-c0-s1` | target-length controller | 95.53% | 189 | 20.9 | 14.6 | 0 / 236 | |
+| `gsm8k-lagr-c0-s2` | target-length controller | 92.04% (4.28% cut off) | 507 | 12.0 | 31.1 | 0 / 420 | |
+
+### Baselines
+
+`NRL_PENALTY_MODE=gated`: the length term (coefficient 0.4) is applied only while the accuracy of the last 512
+answers (one training step) is at least 95%; in the style of Short-RL (arXiv 2505.12284) and AALC (arXiv 2506.20160).
+`NRL_PENALTY_MODE=lagrangian`: the coefficient starts at 0 and after each step moves by
+0.02 x (mean tokens of correct answers - 256) / 256, clipped to [0, 2]; in the style of LEASH (ACL 2026).
+Both are re-implementations inside `nemorl/gym/cricket_qa/app.py`, not the authors' code, and the thresholds were
+not tuned. The controller history of every baseline run is in `nemo-rl/runs/<run>/penalty_state.json`.
+On cricket the gate switched on within the first few steps; the target-length controller raised the coefficient to
+about 0.8 to 0.9 and ended with answers of 83 to 121 tokens in training, well below its 256-token target.
+
+Answer repetition now appears in four runs, all trained with a length term: `sweep-c0.4-s2`, `gsm8k-c0.1-s3`,
+`gsm8k-c0.4-s3` and, mildly, `gated-c0.4-s3`. It appears in none of the six coefficient-0 runs and none of the three
+evaluated target-length runs.
+
+GSM8K baselines (two runs each): the accuracy gate gave 95.32% in both runs (189 and 110 tokens). The target-length
+controller gave 95.53% at 189 tokens and 92.04% at 507 tokens: on GSM8K answers were already near the 256-token
+target, the coefficient peaked at about 0.2 and fell back towards zero, and in the second run answers grew longer
+again. The single doubled answer in `gsm8k-gated-c0.4-s2` (1 of 5,276) is not counted as answer repetition.
+
+Compute for everything in this file: about 847 GPU-hours of training (212 node-hours) and 5 GPU-hours of evaluation.

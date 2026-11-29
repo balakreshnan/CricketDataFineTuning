@@ -43,6 +43,7 @@ if mode != "static":
     lines += [f"penalty_mode: {mode}", f"acc_target: {float(os.environ.get('NRL_ACC_TARGET', '0.95'))}",
               f"target_len: {float(os.environ.get('NRL_TARGET_LEN', '256'))}",
               f"lam_lr: {float(os.environ.get('NRL_LAM_LR', '0.02'))}",
+              f"window: {int(os.environ.get('NRL_WINDOW', '512'))}",
               f"state_file: {os.environ['NRL_RUN_DIR']}/penalty_state.json"]
 cfg_coef, n = re.subn(r"len_coef: [0-9.]+", "\n      ".join(lines), cfg)
 assert n == 1, "len_coef line not found in cricket_qa.yaml"
