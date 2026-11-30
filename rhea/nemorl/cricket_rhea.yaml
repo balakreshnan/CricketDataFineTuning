@@ -15,7 +15,11 @@ grpo:
   max_num_steps: ${oc.decode:${oc.env:NRL_STEPS,3}}
   max_num_epochs: 1
   seed: ${oc.decode:${oc.env:NRL_SEED,42}}
-  normalize_rewards: true
+  # NRL_NORMALIZE=false removes ONLY the division by the group reward std (editorial normalisation control 2026-11-30);
+  # the leave-one-out baseline subtraction is unchanged. The estimator reads grpo.adv_estimator.normalize_rewards.
+  normalize_rewards: ${oc.decode:${oc.env:NRL_NORMALIZE,true}}
+  adv_estimator:
+    normalize_rewards: ${oc.decode:${oc.env:NRL_NORMALIZE,true}}
   use_leave_one_out_baseline: true
   overlong_filtering: false
   val_period: ${oc.decode:${oc.env:NRL_VAL_PERIOD,1000000}}

@@ -23,7 +23,9 @@ export RUN_NAME NRL_STEPS=${NRL_STEPS:-3} NRL_PROMPTS=${NRL_PROMPTS:-$((16 * N))
 export NRL_WANDB=${NRL_WANDB:-true} EXTRA_ARGS="${EXTRA_ARGS:-}" NRL_NODES=$N
 export NRL_SEED=${NRL_SEED:-42} NRL_LEN_COEF=${NRL_LEN_COEF:-0.4} NRL_MB=${NRL_MB:-1}   # NRL_MB: micro-batch size for training and log-probabilities
 export NRL_PENALTY_MODE=${NRL_PENALTY_MODE:-static} NRL_ACC_TARGET=${NRL_ACC_TARGET:-0.95} NRL_TARGET_LEN=${NRL_TARGET_LEN:-256} NRL_LAM_LR=${NRL_LAM_LR:-0.02} NRL_WINDOW=${NRL_WINDOW:-512}
-if [[ $NRL_PENALTY_MODE == static ]]; then export NRL_GYM_CFG=cricket_qa_len$NRL_LEN_COEF.yaml; else export NRL_GYM_CFG=cricket_qa_$RUN_NAME.yaml; fi
+# NRL_FORMAT_RULE=1 (format-eligibility reward) and NRL_LOG_ANSWERS=1 (training outputs to <run>/answers.jsonl): editorial controls 2026-11-30
+export NRL_NORMALIZE=${NRL_NORMALIZE:-true} NRL_FORMAT_RULE=${NRL_FORMAT_RULE:-0} NRL_ANSWER_LOG=""; [[ ${NRL_LOG_ANSWERS:-0} == 1 ]] && NRL_ANSWER_LOG=$NRL_ROOT/runs/$RUN_NAME/answers.jsonl
+if [[ $NRL_PENALTY_MODE == static && $NRL_FORMAT_RULE == 0 && -z $NRL_ANSWER_LOG ]]; then export NRL_GYM_CFG=cricket_qa_len$NRL_LEN_COEF.yaml; else export NRL_GYM_CFG=cricket_qa_$RUN_NAME.yaml; fi
 export NRL_RUN_DIR=$NRL_ROOT/runs/$RUN_NAME NRL_DATA=${NRL_DATA:-$NRL_ROOT/data}
 export NRL_SRC_DATA=${NRL_SRC_DATA:-$DATA_LOCAL}   # dataset folder in the cricket layout (data/train-*.jsonl, data/eval-00000.jsonl)
 HEAD=$(hostname -s); export HEAD_IP=$(hostname -i | awk "{print \$1}") RAY_PORT=1200
@@ -57,7 +59,7 @@ fi
 srun --overlap -N 1 -n 1 -w "$HEAD" "${CONT[@]}" bash -c '
   set -uo pipefail
   source '"$CODE_DIR"'/nemorl/node_env.sh
-  export NRL_RUN_DIR NRL_DATA RUN_NAME NRL_STEPS NRL_PROMPTS NRL_SAVE_PERIOD NRL_WANDB NRL_NODES NRL_SEED NRL_LEN_COEF NRL_GYM_CFG NRL_SRC_DATA NRL_PENALTY_MODE NRL_ACC_TARGET NRL_TARGET_LEN NRL_LAM_LR NRL_WINDOW NRL_MB   # read by cricket_rhea.yaml
+  export NRL_RUN_DIR NRL_DATA RUN_NAME NRL_STEPS NRL_PROMPTS NRL_SAVE_PERIOD NRL_WANDB NRL_NODES NRL_SEED NRL_LEN_COEF NRL_GYM_CFG NRL_SRC_DATA NRL_PENALTY_MODE NRL_ACC_TARGET NRL_TARGET_LEN NRL_LAM_LR NRL_WINDOW NRL_MB NRL_FORMAT_RULE NRL_ANSWER_LOG NRL_NORMALIZE   # read by cricket_rhea.yaml / prepare.py
   export WANDB_DIR=$NRL_RUN_DIR
   if (( NRL_NODES > 1 )); then
     rank=$((10#$(hostname -s | tr -dc 0-9)))

@@ -17,10 +17,20 @@ penalty_mode selects how the length coefficient is set (baselines for the static
                at len_coef. The coefficient rises while answers are longer than target_len and falls when shorter.
 These are re-implementations of the published ideas inside this environment, not the authors' code.
 The controller state and its history are written to state_file (one JSON document) so a resumed job continues it.
+
+Added 2026-11-30 for the paper's editorial controls (both off by default, so earlier runs are unchanged):
+  format_rule : reward 0 unless the answer part (after the first closing reasoning marker) has exactly one
+                final-answer line and the whole raw output has at most one closing marker; otherwise the reward above.
+                Counted before the project parser; final-answer line = regex FINAL_LINE below (case-insensitive).
+                See format_counts() for why lines are counted in the answer part and how the rule was checked.
+  answer_log  : append one JSON line per verified answer (training outputs, reward, counts) to this file. The step is
+                inferred as answer index // 512 + 1 (generation is synchronous: one step = 512 answers).
 """
 import json
 import os
+import re
 import sys
+import time
 from pathlib import Path
 from typing import Any, ClassVar, Optional
 
@@ -40,6 +50,35 @@ import cricket_rules as Q  # noqa: E402
 
 
 _STATE: dict = {}   # coefficient controller state of this server process (adaptive penalty modes only)
+_LOG: dict = {}     # answer counter for answer_log
+FINAL_LINE = re.compile(r"^\s*Final answer\s*:", re.M | re.I)
+
+
+def _reasoning_text(resp) -> str:
+    """Thinking text that the reasoning parser split off (reasoning output items of the response)."""
+    parts = []
+    for item in getattr(resp, "output", None) or []:
+        if getattr(item, "type", None) != "reasoning":
+            continue
+        for seg in (getattr(item, "summary", None) or []) + (getattr(item, "content", None) or []):
+            t = getattr(seg, "text", None)
+            if t:
+                parts.append(t)
+    return "\n".join(parts)
+
+
+def format_counts(reasoning: str, answer: str) -> tuple[int, int]:
+    """(final-answer lines in the answer part, closing reasoning markers in the whole raw output).
+
+    raw output = reasoning + "</think>" + answer (the answer part is everything after the FIRST closing marker).
+    Final-answer lines are counted in the answer part only, with the closing marker treated as a line break: on the
+    full raw text, "...</think>Final answer: 4" does not start a line, and models draft "Final answer:" lines while
+    reasoning. Checked on 1,800 raw outputs for 300 GSM8K training questions before training (base, gsm8k-c0-s3,
+    gsm8k-c0.4-s3): 0 correct answers rejected for base and c0-s3, all 600 repeated c0.4-s3 outputs rejected.
+    """
+    closed = bool(answer.strip())    # the parser produced an answer part only if it found a closing marker
+    raw = reasoning + ("</think>" if closed else "") + answer
+    return len(FINAL_LINE.findall(answer)), raw.count("</think>")
 
 
 class CricketQAResourcesServerConfig(BaseResourcesServerConfig):
@@ -53,6 +92,8 @@ class CricketQAResourcesServerConfig(BaseResourcesServerConfig):
     lam_lr: float = 0.02              # lagrangian: step size
     lam_max: float = 2.0
     state_file: str = ""
+    format_rule: bool = False
+    answer_log: str = ""
 
 
 class CricketQAVerifyRequest(BaseVerifyRequest):
@@ -132,8 +173,29 @@ class CricketQAResourcesServer(SimpleResourcesServer):
             frac = min(out_tokens or 0, self.config.max_output_tokens) / self.config.max_output_tokens
             coef = self.config.len_coef if self.config.penalty_mode == "static" else self._controller()["coef"]
             reward = 1.0 - coef * frac
+        n_final = n_close = None
+        if self.config.format_rule or self.config.answer_log:
+            reasoning = _reasoning_text(resp)
+            n_final, n_close = format_counts(reasoning, text)
+        eligible = not self.config.format_rule or (n_final == 1 and n_close <= 1)
+        if not eligible:
+            reward = 0.0
         if self.config.penalty_mode != "static":
             self._observe(correct, min(out_tokens or 0, self.config.max_output_tokens))
+        if self.config.answer_log:
+            try:
+                if "n" not in _LOG:   # resumed job: continue the count of the existing log
+                    _LOG["n"] = sum(1 for _ in open(self.config.answer_log)) if os.path.isfile(self.config.answer_log) else 0
+                i = _LOG["n"]; _LOG["n"] += 1
+                coef = self.config.len_coef if self.config.penalty_mode == "static" else self._controller()["coef"]
+                with open(self.config.answer_log, "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"i": i, "step": i // 512 + 1, "t": round(time.time(), 2), "qid": body.qid,
+                                        "gold": body.gold, "pred": pred, "correct": correct, "finished": finished,
+                                        "reward": reward, "coef": coef, "eligible": eligible, "out_tokens": out_tokens,
+                                        "n_final": n_final, "n_close": n_close, "answer": text,
+                                        "reasoning_chars": len(reasoning)}, ensure_ascii=False) + "\n")
+            except OSError:
+                pass
         return CricketQAVerifyResponse(**body.model_dump(), reward=reward, correct=correct, finished=finished, pred=pred,
                                        output_tokens=out_tokens,
                                        reasoning_tokens=getattr(details, "reasoning_tokens", None))

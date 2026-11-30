@@ -148,3 +148,100 @@ GPU telemetry for all 35 training runs (pulled 2026-11-29, in `paper-report/data
 power per GPU was 500 to 553 W in every run, utilisation 15 to 24%, and peak memory on one GPU 149 to 152 GiB (about
 54% of its 279.8 GiB), so training energy follows run time. 13 runs include a short spare resume job with no training
 steps (9 to 12 minutes, 1.0 to 1.4 kWh each); its time and energy are counted in the run.
+
+## Controls for the editorial review of the paper (2026-11-30)
+
+Kept as a separate section: the tables above are the original sweep and are unchanged. Full write-up with intervals
+and proposed paper text: `paper/editorial/REVISION_1130.md`; configuration audit: `paper/editorial/config_audit.md`;
+all tables: `paper/editorial/results/analysis/` (built by `paper/editorial/analysis.py`). Outputs on Lustre:
+`nemotron-rhea/runs/ctrl-1130/` (evaluations) and `nemo-rl/runs/gsm8k-{nostd,rerun,fmtfix}-*` (training).
+Intervals below are 95% intervals from 10,000 bootstrap resamples of questions (4 answers kept together).
+
+### Unadapted model: larger token budget and concise prompt (same harness, concurrency 64)
+
+| Condition | Cricket accuracy | Tokens | Cut off | GSM8K accuracy | Tokens | Cut off |
+|---|---|---|---|---|---|---|
+| Base, 4,096 tokens (original) | 86.38% | 1,585 | 9.77% | 91.91% | 776 | 6.05% |
+| Base, concise prompt, 4,096 | 89.04% | 1,348 | 5.83% | 93.27% | 659 | 4.09% |
+| Base, 16,384 tokens | 94.92% | 1,926 | 0.54% | 95.26% | 1,143 | 1.48% |
+| Base, 32,768 tokens | 95.83% | 1,954 | 0.04% | 95.85% | 1,287 | 0.34% |
+| Coefficient 0 adapters, 4,096 (3 seeds) | 99.85% | 925 | 0.01% | 95.73% | 380 | 0.74% |
+
+Concise prompt = the system prompt plus "Keep your reasoning concise and avoid repeating calculations or
+verification; end with exactly one line in the form Final answer: <number>." (fixed before the run).
+GSM8K: coefficient 0 minus base at 32k = -0.12 points (-0.65 to 0.42), at 0.30 times the tokens. Cricket:
++4.01 points (3.08 to 5.00), at 0.47 times the tokens.
+
+### Normalisation control (GSM8K, seed 1)
+
+The saved configuration divides each advantage by the reward standard deviation of its question group
+(`normalize_rewards: true`, epsilon 1e-6). `NRL_NORMALIZE=false` removes only that division. The loss is already a
+mean over all valid generated tokens of the step, so no loss-aggregation run was made.
+
+| Coefficient | Original run: accuracy, tokens | Without the division: accuracy, tokens | Accuracy difference | Token ratio |
+|---|---|---|---|---|
+| 0 | 95.92%, 451 | 96.15%, 430 | +0.23 (-0.36 to 0.82) | 0.95 |
+| 0.1 | 96.11%, 201 | 96.02%, 249 | -0.09 (-0.74 to 0.53) | 1.24 |
+| 0.4 | 94.37%, 88 | 95.92%, 215 | +1.55 (0.80 to 2.33) | 2.43 |
+
+Runs `gsm8k-nostd-c0-s1`, `-c0.1-s1`, `-c0.4-s1` (jobs 186605 to 186613). One seed per cell.
+
+### Answer repetition: both parsers on identical raw outputs
+
+Raw outputs with markers (4 per question, sampling seed = crc32 of "<question id>/<sample>") scored through the
+evaluation parser (`nemotron_v3`, vLLM 0.31) and the training parser (`nano_v3`, vLLM 0.33). Accuracy at steps
+50 / 55 / 60:
+
+| Adapter | Evaluation parser | Training parser | Correct only under the training parser |
+|---|---|---|---|
+| `sweep-c0.4-s2` | 95.92 / 95.88 / 93.54% | 99.21 / 99.21 / 99.46% | 79 / 80 / 142 |
+| `gated-c0.4-s3` | 99.08 / 98.21 / 98.46% | 99.08 / 99.71 / 99.67% | 0 / 36 / 29 |
+| `gsm8k-c0.1-s3` | 83.51 / 30.76 / 48.48% | 95.45 / 94.96 / 95.11% | 630 / 3,387 / 2,460 |
+| `gsm8k-c0.4-s3` | 1.86 / 16.77 / 79.47% | 93.33 / 92.38 / 92.78% | 4,826 / 3,989 / 702 |
+| `gsm8k-c0-s3` (clean control) | 96.13 / 95.96 / 95.74% | identical | 0 |
+
+No answer is correct for the evaluation parser and wrong for the training parser. Three adapters already repeat at
+step 50 (earliest checkpoint kept); `gated-c0.4-s3` starts between steps 51 and 55.
+
+### Rerun and format-aware reward (GSM8K, coefficient 0.4, seed 3)
+
+| Run | Accuracy | Tokens | Repetition |
+|---|---|---|---|
+| `gsm8k-c0.4-s3` (original) | 79.28% | 119 | heavy |
+| `gsm8k-rerun-c0.4-s3` (unchanged, training outputs logged) | 94.33% | 83 | at most 1% of training outputs per step |
+| `gsm8k-fmtfix-c0.4-s3` (`NRL_FORMAT_RULE=1`) | 94.62% | 105 | none |
+
+The rerun did not repeat, so repetition is a run-level outcome, not a property of seed 3 (generation sampling is not
+controlled by the run seed). Format-aware reward minus rerun: +0.28 points (-0.45 to 1.02). Rule: reward 0 unless the
+text after the first closing marker has exactly one line starting with "Final answer:" and the raw output has at
+most one closing marker; checked on 1,800 raw outputs for training questions before training (job 186604).
+Training outputs of the five new runs are in `nemo-rl/runs/<run>/answers.jsonl` (in resumed runs the steps after the
+last checkpoint appear twice; use the timestamps).
+
+### Energy at three concurrencies (cricket, seed-1 adapters, 1-second NVML energy counter)
+
+mWh per correct answer / per answer, one evaluation per cell:
+
+| Model | Concurrency 16 | Concurrency 64 | Concurrency 128 | Original evaluation at 64 |
+|---|---|---|---|---|
+| Base | 170.1 / 146.3 | 82.6 / 71.1 | 55.6 / 48.1 | 94.7 / 81.7 |
+| Coefficient 0 | 97.2 / 97.0 | 48.7 / 48.6 | 33.7 / 33.7 | 49.5 / 49.4 |
+| Coefficient 0.1 | 43.5 / 43.3 | 22.2 / 22.1 | 17.4 / 17.2 | 23.2 / 23.2 |
+| Coefficient 0.4 | 24.3 / 24.2 | 13.2 / 13.2 | 11.0 / 11.0 | 13.1 / 13.0 |
+| Coefficient 1.0 | 15.6 / 15.2 | 8.9 / 8.7 | 7.5 / 7.3 | 9.0 / 8.8 |
+
+### Energy per answer and training cost, recomputed from the records
+
+Mean over seeds of per-run values (mWh per answer / per correct answer). Cricket: base 81.71 / 94.73, coefficient 0
+54.14 / 54.22, 0.1 18.34 / 18.47, 0.4 12.33 / 12.57, 1.0 9.45 / 9.59, gate 11.38 / 11.52, target-length 11.71 / 11.81.
+GSM8K: base 35.75 / 38.90, 0 24.21 / 25.28, 0.1 13.58 / 18.66, 0.4 9.30 / 10.46, gate 11.18 / 11.73, target-length
+21.25 / 22.81.
+
+Training cost of the 35 sweep runs from the job-level GPU logs (first to last reading of each job): 3,144 job minutes,
+838 GPU-hours, 446 kWh; without the 13 spare jobs 3,025 minutes and 432 kWh (spare jobs: 119 minutes, 13.9 kWh,
+3.1%). The 451 kWh and 849 GPU-hours above count whole job minutes. The five new training runs used 494 job minutes,
+132 GPU-hours and 68 kWh.
+
+The saved configurations of all 35 sweep runs differ only in seed, data path, environment config file (coefficient
+or controller), log paths and validation-set size (`paper/editorial/results/analysis/config_diffs.tsv`).
+

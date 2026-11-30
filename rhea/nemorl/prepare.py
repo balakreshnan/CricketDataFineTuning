@@ -45,6 +45,10 @@ if mode != "static":
               f"lam_lr: {float(os.environ.get('NRL_LAM_LR', '0.02'))}",
               f"window: {int(os.environ.get('NRL_WINDOW', '512'))}",
               f"state_file: {os.environ['NRL_RUN_DIR']}/penalty_state.json"]
+if os.environ.get("NRL_FORMAT_RULE", "0") == "1":      # editorial control 2026-11-30, see app.py
+    lines += ["format_rule: true"]
+if os.environ.get("NRL_ANSWER_LOG"):
+    lines += [f"answer_log: {os.environ['NRL_ANSWER_LOG']}"]
 cfg_coef, n = re.subn(r"len_coef: [0-9.]+", "\n      ".join(lines), cfg)
 assert n == 1, "len_coef line not found in cricket_qa.yaml"
 put(dst / "configs" / os.environ.get("NRL_GYM_CFG", f"cricket_qa_len{coef}.yaml"), cfg_coef)
