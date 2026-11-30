@@ -21,13 +21,20 @@ source "${CODE_DIR:-/home/bbalakreshna/clustercodes}/nemorl/nemorl.env"
 N=$SLURM_JOB_NUM_NODES
 export RUN_NAME NRL_STEPS=${NRL_STEPS:-3} NRL_PROMPTS=${NRL_PROMPTS:-$((16 * N))} NRL_SAVE_PERIOD=${NRL_SAVE_PERIOD:-10}
 export NRL_WANDB=${NRL_WANDB:-true} EXTRA_ARGS="${EXTRA_ARGS:-}" NRL_NODES=$N
-export NRL_SEED=${NRL_SEED:-42} NRL_LEN_COEF=${NRL_LEN_COEF:-0.4}
+export NRL_SEED=${NRL_SEED:-42} NRL_LEN_COEF=${NRL_LEN_COEF:-0.4} NRL_MB=${NRL_MB:-1}   # NRL_MB: micro-batch size for training and log-probabilities
 export NRL_PENALTY_MODE=${NRL_PENALTY_MODE:-static} NRL_ACC_TARGET=${NRL_ACC_TARGET:-0.95} NRL_TARGET_LEN=${NRL_TARGET_LEN:-256} NRL_LAM_LR=${NRL_LAM_LR:-0.02} NRL_WINDOW=${NRL_WINDOW:-512}
 if [[ $NRL_PENALTY_MODE == static ]]; then export NRL_GYM_CFG=cricket_qa_len$NRL_LEN_COEF.yaml; else export NRL_GYM_CFG=cricket_qa_$RUN_NAME.yaml; fi
 export NRL_RUN_DIR=$NRL_ROOT/runs/$RUN_NAME NRL_DATA=${NRL_DATA:-$NRL_ROOT/data}
 export NRL_SRC_DATA=${NRL_SRC_DATA:-$DATA_LOCAL}   # dataset folder in the cricket layout (data/train-*.jsonl, data/eval-00000.jsonl)
 HEAD=$(hostname -s); export HEAD_IP=$(hostname -i | awk "{print \$1}") RAY_PORT=1200
 mkdir -p "$NRL_RUN_DIR/gpulog" "$NRL_RUN_DIR/ray" "$NRL_DATA" "$NRL_VENVS"
+# NRL_INIT_CKPT: a checkpoint folder (.../checkpoints/step_N) of another run to start from, copied in when this run has none.
+if [[ -n ${NRL_INIT_CKPT:-} && ! -d $NRL_RUN_DIR/checkpoints ]]; then
+  mkdir -p "$NRL_RUN_DIR/checkpoints" && cp -r "$NRL_INIT_CKPT" "$NRL_RUN_DIR/checkpoints/"
+  src=$(dirname "$NRL_INIT_CKPT")
+  [[ -f $src/latest_checkpoint_status.json ]] && sed "s|$src|$NRL_RUN_DIR/checkpoints|g" "$src/latest_checkpoint_status.json" > "$NRL_RUN_DIR/checkpoints/latest_checkpoint_status.json"
+  echo "[$(date +%T)] starting from a copy of $NRL_INIT_CKPT"
+fi
 echo "[$(date +%T)] job $SLURM_JOB_ID, $N node(s) $SLURM_JOB_NODELIST, head $HEAD ($HEAD_IP): NeMo RL run $RUN_NAME, $NRL_STEPS steps x $NRL_PROMPTS questions x 8 answers, seed $NRL_SEED, length coefficient $NRL_LEN_COEF, penalty mode $NRL_PENALTY_MODE; out $NRL_RUN_DIR"
 srun --overlap -N "$N" --ntasks-per-node=1 bash -c 'exec nvidia-smi --query-gpu=timestamp,index,utilization.gpu,memory.used,memory.total,power.draw,temperature.gpu --format=csv,noheader,nounits -l 15 > "'"$NRL_RUN_DIR"'/gpulog/$(hostname -s)-'"$SLURM_JOB_ID"'.csv"' >/dev/null 2>&1 &
 GPULOG_PID=$!
@@ -50,7 +57,7 @@ fi
 srun --overlap -N 1 -n 1 -w "$HEAD" "${CONT[@]}" bash -c '
   set -uo pipefail
   source '"$CODE_DIR"'/nemorl/node_env.sh
-  export NRL_RUN_DIR NRL_DATA RUN_NAME NRL_STEPS NRL_PROMPTS NRL_SAVE_PERIOD NRL_WANDB NRL_NODES NRL_SEED NRL_LEN_COEF NRL_GYM_CFG NRL_SRC_DATA NRL_PENALTY_MODE NRL_ACC_TARGET NRL_TARGET_LEN NRL_LAM_LR NRL_WINDOW   # read by cricket_rhea.yaml
+  export NRL_RUN_DIR NRL_DATA RUN_NAME NRL_STEPS NRL_PROMPTS NRL_SAVE_PERIOD NRL_WANDB NRL_NODES NRL_SEED NRL_LEN_COEF NRL_GYM_CFG NRL_SRC_DATA NRL_PENALTY_MODE NRL_ACC_TARGET NRL_TARGET_LEN NRL_LAM_LR NRL_WINDOW NRL_MB   # read by cricket_rhea.yaml
   export WANDB_DIR=$NRL_RUN_DIR
   if (( NRL_NODES > 1 )); then
     rank=$((10#$(hostname -s | tr -dc 0-9)))

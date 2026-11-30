@@ -42,8 +42,8 @@ checkpointing:
 policy:
   model_name: ${oc.env:MODEL_DIR}
   train_global_batch_size: ${mul:${grpo.num_prompts_per_step}, ${grpo.num_generations_per_prompt}}
-  train_micro_batch_size: 1
-  logprob_batch_size: 1
+  train_micro_batch_size: ${oc.decode:${oc.env:NRL_MB,1}}      # with dynamic batching: token budget per micro-batch = this x max_total_sequence_length
+  logprob_batch_size: ${oc.decode:${oc.env:NRL_MB,1}}
   max_total_sequence_length: 6144          # prompt (up to ~2k tokens) + 4096 generated
   make_sequence_length_divisible_by: 64
   max_grad_norm: 1.0
