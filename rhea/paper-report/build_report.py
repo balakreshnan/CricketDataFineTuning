@@ -1945,13 +1945,14 @@ Final answer: 3</code></li>
       Another @@n_clean@@ adapters, including every c = 0 run and every target-length run, and the base model show none; one more (<code>gsm8k-gated-c0.4-s2</code>) has a single such answer among 5,276, which can happen by chance and is not counted as affected.</li>
     <li><strong>Both badly affected GSM8K runs are seed 3.</strong> The seed fixes the order of the training questions. Whether that is the cause has not been verified.</li>
   </ul>
-  <h3>Possible fixes (not implemented)</h3>
+  <h3>Possible fixes (the first was tested on 2026-11-30, see the controls section below)</h3>
   <ul>
     <li>Reject answers that contain "Final answer" more than once in the training reward.</li>
     <li>Stop generation at the first "Final answer" line.</li>
   </ul>
 </section>
 
+@@EDITORIAL@@
 <section aria-labelledby="h-find">
   <h2 id="h-find">Findings</h2>
   <ol class="find">
@@ -3299,6 +3300,9 @@ window.addEventListener('resize',function(){
 """
 
 
+import editorial_section  # noqa: E402
+
+
 def main():
     D = build_data()
     keys = tokens_for(D)
@@ -3321,6 +3325,8 @@ def main():
         k = m.group(1)
         if k == "DATA":
             return payload
+        if k == "EDITORIAL":      # controls requested by the editorial review, built from paper/editorial/results
+            return editorial_section.build()
         if k not in keys:
             raise KeyError(f"template token @@{k}@@ has no value")
         return keys[k]
