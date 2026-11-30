@@ -630,8 +630,8 @@ def build_data():
     archs = [
         arch("Nemotron-3.5-Lightning-30B-A3B", "hybrid Mamba-Transformer, mixture of experts",
              "NeMo RL (GRPO), 100 steps, c = 0.4", "nemorl-cricket-1124/gym", "nemorl-cricket-1124/gym-energy"),
-        arch("Qwen3.8-27B", "dense Transformer", "RLVR, project script", "qwen38-rlvr-1114/gym"),
-        arch("Qwen3.6-35B-A3B", "Transformer, mixture of experts", "RLVR, project script", "qwen36-rlvr-1113/gym"),
+        arch("Qwen3.8-27B", "hybrid linear/full attention, dense feed-forward", "RLVR, project script", "qwen38-rlvr-1114/gym"),
+        arch("Qwen3.6-35B-A3B", "hybrid linear/full attention, mixture of experts", "RLVR, project script", "qwen36-rlvr-1113/gym"),
     ]
 
     earlier = [dict(r) for r in EARLIER_RUNS]
@@ -1069,6 +1069,17 @@ def tokens_for(D):
     k["x_idle_share"] = n(mean([D["emptyPower"], G["emptyPower"]]) / mean(r["gs"]["power"] for r in allr) * 100)
     k["x_all_kwh"] = n(sum(r["gs"]["kwh"] for r in allr))
     k["x_ck_kwh"] = n(sum(r["gs"]["kwh"] for r in ck_runs))
+    # compute table by task (from the GPU logs: job minutes x 16 GPUs)
+    for tag, runs in (("ck", ck_runs), ("gs", gs_runs)):
+        mins = sum(r["gs"]["minutes"] for r in runs)
+        k[f"ct_{tag}_runs"] = str(len(runs))
+        k[f"ct_{tag}_jobs"] = str(sum(len(r["jobs"]) for r in runs))
+        k[f"ct_{tag}_node_h"] = n(mins * 4 / 60, 1)
+        k[f"ct_{tag}_gpu_h"] = n(mins * 16 / 60)
+        k[f"ct_{tag}_kwh"] = n(sum(r["gs"]["kwh"] for r in runs))
+    allmins = sum(r["gs"]["minutes"] for r in ck_runs + gs_runs)
+    k["ct_all_jobs"] = str(sum(len(r["jobs"]) for r in ck_runs + gs_runs))
+    k["ct_all_node_h"], k["ct_all_gpu_h"] = n(allmins * 4 / 60, 1), n(allmins * 16 / 60)
     k["x_gs_kwh"] = n(sum(r["gs"]["kwh"] for r in gs_runs))
     k["sd_alone"] = str(SPECDEC["alone_tps"])
     k["sd_lo"], k["sd_hi"] = str(SPECDEC["draft_lo"]), str(SPECDEC["draft_hi"])
@@ -1084,7 +1095,7 @@ TEMPLATE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RL Length Sweep</title>
+<title>What a Length Penalty Buys: Accuracy, Tokens and Energy in Reinforcement Fine-Tuning of a Reasoning Model</title>
 <style>
 :root{
   --bg:#f5f6f8; --surface:#ffffff; --surface2:#f0f2f5; --ink:#1a1f2b; --ink2:#454e60; --muted:#667085;
@@ -1220,6 +1231,7 @@ tr.mean td{font-weight:600;background:var(--surface2)} tr.grp td{font-weight:600
 #tip b{font-weight:650}
 #tip .tr{display:flex;justify-content:space-between;gap:14px;font-variant-numeric:tabular-nums}
 #tb-allruns th{white-space:normal;min-width:64px;vertical-align:bottom} #tb-allruns td:nth-child(-n+2),#tb-allruns th:nth-child(-n+2){text-align:left}
+#tb-models td,#tb-models th{white-space:normal;text-align:left;vertical-align:top} #tb-models td:first-child{font-weight:600;min-width:150px}
 .tablewrap{overflow-x:auto;max-width:100%;border:1px solid var(--border);border-radius:8px}
 table{border-collapse:collapse;width:100%;font-size:.84rem;font-variant-numeric:tabular-nums}
 th,td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--grid);white-space:nowrap}
@@ -1269,7 +1281,7 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
 <body>
 <main>
 <header>
-  <h1>Reinforcement learning with a length term: accuracy, answer length and energy</h1>
+  <h1>What a Length Penalty Buys: Accuracy, Tokens and Energy in Reinforcement Fine-Tuning of a Reasoning Model</h1>
   <p class="lede">GRPO runs with <code>nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16</code>, varying how strongly the reward penalises
   long answers (the length coefficient c), 60 training steps per run. Main task: T20 cricket rate and milestone questions with exact numeric answers,
   @@n_ck@@ fixed-coefficient runs (c = 0 and 1.0 with three seeds, c = 0.1 and 0.4 with five), evaluated on 600 held-out questions with four sampled answers each (2,400 answers per evaluation).
@@ -1314,10 +1326,10 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
       <h3>The model</h3>
       <ul>
         <li><code>nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16</code>: a reasoning model with about 30 billion parameters, of which about 3 billion are active for each token (the "A3B" in its name).</li>
-        <li>Architecture: a hybrid of Mamba (state-space) layers and Transformer attention layers with mixture-of-experts feed-forward layers; 52 layers, of which 6 are attention layers; weights in 16-bit floating point (BF16), about 61 GB on disk.</li>
+        <li>Architecture: a hybrid of Mamba (state-space) layers and Transformer attention layers with mixture-of-experts feed-forward layers; 52 blocks (23 Mamba, 23 mixture-of-experts feed-forward, 6 attention); weights in 16-bit floating point (BF16), 65.8 GB on disk.</li>
         <li>It writes its reasoning before the final answer; that reasoning is what the training shortens.</li>
         <li>Only a rank-32 LoRA adapter is trained (about 95 MB, on the attention projections, the Mamba input projections and the shared-expert projections). The base weights are not changed.</li>
-        <li>Two other models were scored with the same harness for comparison: Qwen3.8-27B (dense) and Qwen3.6-35B-A3B (mixture of experts).</li>
+        <li>Two other models were scored with the same harness for comparison: Qwen3.8-27B (dense feed-forward layers) and Qwen3.6-35B-A3B (mixture of experts); both mix linear-attention and full-attention layers. The table below gives the details.</li>
       </ul>
     </div>
     <div>
@@ -1331,6 +1343,32 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
       </ul>
     </div>
   </div>
+</section>
+
+<section aria-labelledby="h-models">
+  <h2 id="h-models">Models used and their architectures</h2>
+  <p style="max-width:90ch">Three reasoning models appear in this report. The length-coefficient sweep, the GSM8K runs and the adaptive baselines all use Nemotron 3.5 Lightning. The two Qwen models were fine-tuned on cricket earlier with a separate reinforcement-learning script and are included for the three-architecture comparison. All figures are read from each model's configuration file and weight files.</p>
+  <div class="tablewrap"><table id="tb-models">
+    <thead><tr><th class="l">Property</th><th class="l">Nemotron 3.5 Lightning 30B-A3B</th><th class="l">Qwen3.8-27B</th><th class="l">Qwen3.6-35B-A3B</th></tr></thead>
+    <tbody>
+      <tr><td>Role in this report</td><td>Main model: 35 training runs on cricket and GSM8K</td><td>Comparison on cricket (1 adapter)</td><td>Comparison on cricket (1 adapter)</td></tr>
+      <tr><td>Architecture type</td><td>Hybrid: Mamba state-space blocks and attention blocks, with mixture-of-experts feed-forward blocks</td><td>Hybrid attention: linear-attention and full-attention layers, with dense feed-forward layers</td><td>Hybrid attention: linear-attention and full-attention layers, with mixture-of-experts feed-forward layers</td></tr>
+      <tr><td>Depth</td><td>52 blocks</td><td>64 layers</td><td>40 layers</td></tr>
+      <tr><td>Sequence-mixing layers</td><td>23 Mamba blocks and 6 attention blocks (blocks 5, 12, 19, 26, 33, 42)</td><td>48 linear-attention and 16 full-attention layers (every 4th layer is full attention)</td><td>30 linear-attention and 10 full-attention layers (every 4th layer is full attention)</td></tr>
+      <tr><td>Attention heads</td><td>32 heads, 2 key-value heads, head size 128</td><td>24 heads, 4 key-value heads, head size 256</td><td>16 heads, 2 key-value heads, head size 256</td></tr>
+      <tr><td>State-space or linear-attention settings</td><td>Mamba: 64 heads of size 64, state size 128, expansion 2, convolution kernel 4</td><td>Linear attention: 16 key heads and 48 value heads of size 128, convolution kernel 4</td><td>Linear attention: 16 key heads and 32 value heads of size 128, convolution kernel 4</td></tr>
+      <tr><td>Hidden size</td><td>2,688</td><td>5,120</td><td>2,048</td></tr>
+      <tr><td>Feed-forward</td><td>23 mixture-of-experts blocks: 128 routed experts, 6 used per token, plus 1 shared expert; expert size 1,856, shared expert size 3,712</td><td>Dense, size 17,408 in every layer</td><td>Mixture of experts in every layer: 256 experts, 8 used per token, plus a shared expert; expert size 512</td></tr>
+      <tr><td>Parameters (from the model name)</td><td>About 30 billion, about 3 billion active per token</td><td>About 27 billion</td><td>About 35 billion, about 3 billion active per token</td></tr>
+      <tr><td>Vocabulary</td><td>131,072</td><td>248,320</td><td>248,320</td></tr>
+      <tr><td>Maximum context (positions)</td><td>262,144</td><td>262,144</td><td>262,144</td></tr>
+      <tr><td>Inputs</td><td>Text</td><td>Text and images (27-layer vision encoder; not used here)</td><td>Text and images (27-layer vision encoder; not used here)</td></tr>
+      <tr><td>Weights on disk</td><td>65.8 GB, 16-bit floating point</td><td>55.6 GB, 16-bit floating point</td><td>71.9 GB, 16-bit floating point</td></tr>
+      <tr><td>What was trained</td><td>LoRA rank 32 (about 95 MB) on attention projections, Mamba input projections and shared-expert projections; GRPO in NeMo RL</td><td>LoRA rank 32; group-baseline policy gradient in the project's own script, 120 steps</td><td>LoRA rank 32 on attention and shared-expert layers; same script, 60 steps</td></tr>
+      <tr><td>Cricket accuracy, base &rarr; adapter</td><td>86.25% &rarr; 97.58% (100-step run, c = 0.4)</td><td>96.00% &rarr; 100.00%</td><td>93.46% &rarr; 99.17%</td></tr>
+      <tr><td>Output tokens, base &rarr; adapter</td><td>1,605 &rarr; 106</td><td>743 &rarr; 119</td><td>2,186 &rarr; 152</td></tr>
+    </tbody></table></div>
+  <p class="note" style="max-width:90ch">Parameter counts are taken from the model names, not counted here. The Nemotron checkpoint also contains one extra attention block and one extra feed-forward block used for multi-token prediction, which are not part of the 52. The accuracy and token rows repeat the "Three architectures, one harness" section; the Nemotron row there is the earlier 100-step run, not the 60-step sweep.</p>
 </section>
 
 <section aria-labelledby="h-setup">
@@ -1720,17 +1758,17 @@ footer{color:var(--muted);font-size:.82rem;margin-top:24px}
       <th>Accuracy before &rarr; after</th><th>Tokens before &rarr; after</th><th class="l">Scored with</th></tr></thead>
     <tbody></tbody></table></div>
   <h3>Compute for this report</h3>
+  <p style="max-width:90ch">All @@all_runs@@ training runs, by task. Each run is one adapter trained for 60 steps on 4 nodes (16 GPUs) and then evaluated.</p>
   <div class="tablewrap"><table>
-    <thead><tr><th class="l">Task</th><th>Runs</th><th>Training jobs</th><th>Training node-hours</th><th>Training GPU-hours</th><th>Evaluation jobs</th><th>Evaluation GPU-hours</th></tr></thead>
+    <thead><tr><th class="l">Task</th><th>Training runs</th><th>Of which</th><th>Training jobs</th><th>Training node-hours</th><th>Training GPU-hours</th><th>GPU energy (kWh)</th><th>Evaluation jobs</th></tr></thead>
     <tbody>
-      <tr><td>Cricket sweep (first 12 runs)</td><td>12</td><td>@@n_train_jobs@@ (@@n_timeout@@ hit the time limit)</td><td>@@train_node_h@@</td><td>@@train_gpu_h@@</td><td>@@n_eval_jobs@@</td><td>@@eval_gpu_h@@</td></tr>
-      <tr><td>GSM8K (first 6 runs)</td><td>6</td><td>@@gs_n_train_jobs@@ (@@gs_n_timeout@@ hit the time limit)</td><td>@@gs_train_node_h@@</td><td>@@gs_train_gpu_h@@</td><td>@@gs_n_eval_jobs@@</td><td>@@gs_eval_gpu_h@@</td></tr>
-      <tr><td>Extra seeds and baselines (both tasks)</td><td>@@mt_runs@@ evaluated</td><td class="wrap" style="text-align:right">@@mt_train_jobs@@ (@@mt_timeout@@ hit the time limit; @@mt_active@@ running or pending when the data was pulled)</td><td>@@mt_node_h@@</td><td>@@mt_gpu_h@@</td><td>@@mt_eval_jobs@@</td><td>@@mt_eval_gpu_h@@</td></tr>
-      <tr><td><strong>All</strong></td><td>@@all_runs@@ evaluated</td><td>@@all_train_jobs@@</td><td>@@all_node_h@@</td><td><strong>@@all_train_gpu_h@@</strong></td><td>@@all_eval_jobs@@</td><td><strong>@@all_eval_gpu_h@@</strong></td></tr>
+      <tr><td>Cricket</td><td><strong>@@ct_ck_runs@@</strong></td><td class="wrap" style="text-align:right">16 fixed-coefficient (c = 0, 0.1, 0.4, 1.0), 3 accuracy-gated, 3 target-length</td><td>@@ct_ck_jobs@@</td><td>@@ct_ck_node_h@@</td><td>@@ct_ck_gpu_h@@</td><td>@@ct_ck_kwh@@</td><td>22</td></tr>
+      <tr><td>GSM8K</td><td><strong>@@ct_gs_runs@@</strong></td><td class="wrap" style="text-align:right">9 fixed-coefficient (c = 0, 0.1, 0.4), 2 accuracy-gated, 2 target-length</td><td>@@ct_gs_jobs@@</td><td>@@ct_gs_node_h@@</td><td>@@ct_gs_gpu_h@@</td><td>@@ct_gs_kwh@@</td><td>14 (includes the base model)</td></tr>
+      <tr><td><strong>All</strong></td><td><strong>@@all_runs@@</strong></td><td></td><td>@@ct_all_jobs@@</td><td>@@ct_all_node_h@@</td><td><strong>@@ct_all_gpu_h@@</strong></td><td><strong>@@x_all_kwh@@</strong></td><td>@@all_eval_jobs@@</td></tr>
     </tbody></table></div>
-  <p class="note">From Slurm elapsed time: training jobs use 4 nodes &times; 4 GPUs; an evaluation job uses one node, of which one GPU serves the model. The GSM8K evaluation count includes the base model. The GSM8K download job (under a minute, no GPU work) is not counted.
-  The row for extra seeds and baselines covers all of its jobs, which have finished. Listed as other and not included above: @@mt_smoke@@ single-node smoke tests of the training script (@@mt_smoke_h@@ node-hours)
-  and @@mt_probe@@ single-node raw-text diagnostic jobs (@@mt_probe_h@@ node-hours).</p>
+  <p class="note">Training figures are from the GPU logs of each run's jobs (job minutes &times; 4 nodes &times; 4 GPUs). Slurm's elapsed time gives nearly the same total: @@all_train_gpu_h@@ GPU-hours (@@all_node_h@@ node-hours) of training in @@all_train_jobs@@ jobs, and @@all_eval_gpu_h@@ GPU-hours of evaluation (one GPU serves the model in each evaluation job).
+  The runs were submitted in three batches: the first cricket sweep (12 runs, @@train_gpu_h@@ GPU-hours), the first GSM8K runs (6 runs, @@gs_train_gpu_h@@ GPU-hours), and the extra seeds and baselines on both tasks (@@mt_runs@@ runs, @@mt_gpu_h@@ GPU-hours).
+  Not counted: the GSM8K download job, @@mt_smoke@@ single-node smoke tests of the training script (@@mt_smoke_h@@ node-hours) and @@mt_probe@@ single-node raw-text diagnostic jobs (@@mt_probe_h@@ node-hours).</p>
   <p class="note">GPU-hours for the earlier runs are as recorded in the tracker (GPUs &times; wall-clock hours, rounded). The sweep row is the mean per run from Slurm elapsed time:
   @@train_gpu_h@@ GPU-hours over 12 runs = @@gpuh_per_run@@ GPU-hours per run; its accuracy and token ranges are across the four coefficients.</p>
 </section>
@@ -1940,7 +1978,7 @@ Final answer: 3</code></li>
       Training energy per run falls from @@g_c0_kwh@@ kWh (c = 0) to @@g_c10_kwh@@ kWh (c = 1.0), because the run is shorter, not because the GPUs draw less power.</li>
     <li><strong>The same recipe worked on three architectures.</strong>
       Same harness: Nemotron (hybrid Mamba-Transformer, mixture of experts) @@b1_acc@@% &rarr; @@o1_acc@@%, @@b1_tok@@ &rarr; @@o1_tok@@ tokens;
-      Qwen3.8-27B (dense) @@q38_acc0@@% &rarr; @@q38_acc1@@%, @@q38_tok0@@ &rarr; @@q38_tok1@@ tokens;
+      Qwen3.8-27B (hybrid attention, dense feed-forward) @@q38_acc0@@% &rarr; @@q38_acc1@@%, @@q38_tok0@@ &rarr; @@q38_tok1@@ tokens;
       Qwen3.6-35B-A3B (mixture of experts) @@q36_acc0@@% &rarr; @@q36_acc1@@%, @@q36_tok0@@ &rarr; @@q36_tok1@@ tokens,
       with its milestone accuracy going down from @@q36_mile0@@% to @@q36_mile1@@%.</li>
   </ol>
@@ -2009,7 +2047,7 @@ Final answer: 3</code></li>
     <li><strong>Published alternatives checked in the same harness.</strong> Two adaptive schemes re-implemented from published ideas gave @@bg_acc@@% at @@bg_tok@@ tokens and @@bl_acc@@% at @@bl_tok@@ tokens on cricket, close to fixed c = 0.4 (@@c04_acc@@% at @@c04_tok@@ tokens) with overlapping ranges, so a fixed coefficient is not shown to be worse or better.</li>
     <li><strong>Cheaper training as a side effect.</strong> Runs with shorter answers finished sooner: about @@c10_gpuh@@ GPU-hours and @@g_c10_kwh@@ kWh per run at c = 1.0 against about @@c0_gpuh@@ GPU-hours and @@g_c0_kwh@@ kWh at c = 0.</li>
     <li><strong>Engineering guidance for the training system.</strong> The per-step timings show the weight push to the generation engines staying at @@refit_lo@@ to @@refit_hi@@ s while generation shrinks, so it becomes the largest fixed cost in late steps; GPU utilisation averaged @@v_util_lo@@&ndash;@@v_util_hi@@% (means per fixed coefficient on cricket). Both point to where the system can be made faster.</li>
-    <li><strong>Evidence beyond one model and one task.</strong> The same recipe improved three architectures on cricket (dense, mixture of experts, hybrid Mamba mixture of experts) and one model on a second, public task, all scored with one harness.</li>
+    <li><strong>Evidence beyond one model and one task.</strong> The same recipe improved three architectures on cricket (see the models table after the Introduction) and one model on a second, public task, all scored with one harness.</li>
   </ul>
 </section>
 
