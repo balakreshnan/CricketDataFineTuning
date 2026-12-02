@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="496.00pt" height="262.00pt" viewBox="0 0 496.00 262.00">
+<defs><pattern id="h-fwd-w" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M-1,5L5,-1M0,8L8,0M3,9L9,3" stroke="#ffffff" stroke-width="1.1" fill="none"/></pattern><pattern id="h-back-w" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M-1,3L5,9M0,0L8,8M3,-1L9,5" stroke="#ffffff" stroke-width="1.1" fill="none"/></pattern><pattern id="h-cross-w" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M0,4H8M4,0V8" stroke="#ffffff" stroke-width="1.1" fill="none"/></pattern><pattern id="h-horiz-w" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M0,2H8M0,6H8" stroke="#ffffff" stroke-width="1.1" fill="none"/></pattern><pattern id="h-vert-w" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M2,0V8M6,0V8" stroke="#ffffff" stroke-width="1.1" fill="none"/></pattern><pattern id="h-dots-w" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M2,2h0.01M6,6h0.01" stroke="#ffffff" stroke-width="1.6" fill="none" stroke-linecap="round"/></pattern><pattern id="h-fwd-k" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M-1,5L5,-1M0,8L8,0M3,9L9,3" stroke="#000000" stroke-width="0.6" fill="none"/></pattern><pattern id="h-back-k" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M-1,3L5,9M0,0L8,8M3,-1L9,5" stroke="#000000" stroke-width="0.6" fill="none"/></pattern><pattern id="h-cross-k" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M0,4H8M4,0V8" stroke="#000000" stroke-width="0.6" fill="none"/></pattern><pattern id="h-horiz-k" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M0,2H8M0,6H8" stroke="#000000" stroke-width="0.6" fill="none"/></pattern><pattern id="h-vert-k" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M2,0V8M6,0V8" stroke="#000000" stroke-width="0.6" fill="none"/></pattern><pattern id="h-dots-k" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M2,2h0.01M6,6h0.01" stroke="#000000" stroke-width="1.6" fill="none" stroke-linecap="round"/></pattern></defs>
+<rect x="0" y="0" width="496.00" height="262.00" fill="#ffffff"/>
+<line x1="44.00" y1="144.00" x2="484.00" y2="144.00" stroke="#dddddd" stroke-width="0.4"/>
+<line x1="41.00" y1="144.00" x2="44.00" y2="144.00" stroke="#000000" stroke-width="0.6"/>
+<text x="39.00" y="146.60" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="end" fill="#000000">0</text>
+<line x1="44.00" y1="120.40" x2="484.00" y2="120.40" stroke="#dddddd" stroke-width="0.4"/>
+<line x1="41.00" y1="120.40" x2="44.00" y2="120.40" stroke="#000000" stroke-width="0.6"/>
+<text x="39.00" y="123.00" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="end" fill="#000000">20</text>
+<line x1="44.00" y1="96.80" x2="484.00" y2="96.80" stroke="#dddddd" stroke-width="0.4"/>
+<line x1="41.00" y1="96.80" x2="44.00" y2="96.80" stroke="#000000" stroke-width="0.6"/>
+<text x="39.00" y="99.40" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="end" fill="#000000">40</text>
+<line x1="44.00" y1="73.20" x2="484.00" y2="73.20" stroke="#dddddd" stroke-width="0.4"/>
+<line x1="41.00" y1="73.20" x2="44.00" y2="73.20" stroke="#000000" stroke-width="0.6"/>
+<text x="39.00" y="75.80" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="end" fill="#000000">60</text>
+<line x1="44.00" y1="49.60" x2="484.00" y2="49.60" stroke="#dddddd" stroke-width="0.4"/>
+<line x1="41.00" y1="49.60" x2="44.00" y2="49.60" stroke="#000000" stroke-width="0.6"/>
+<text x="39.00" y="52.20" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="end" fill="#000000">80</text>
+<line x1="44.00" y1="26.00" x2="484.00" y2="26.00" stroke="#dddddd" stroke-width="0.4"/>
+<line x1="41.00" y1="26.00" x2="44.00" y2="26.00" stroke="#000000" stroke-width="0.6"/>
+<text x="39.00" y="28.60" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="end" fill="#000000">100</text>
+<line x1="44.00" y1="26.00" x2="44.00" y2="144.00" stroke="#000000" stroke-width="0.6"/>
+<line x1="44.00" y1="144.00" x2="484.00" y2="144.00" stroke="#000000" stroke-width="0.6"/>
+<text x="16.00" y="85.00" font-family="Arial, Helvetica, sans-serif" font-size="8.0" text-anchor="middle" fill="#000000" transform="rotate(-90 16.00 85.00)">Accuracy (%)</text>
+<rect x="59.00" y="31.75" width="24.00" height="112.25" fill="#4d4d4d" stroke="none" stroke-width="0"/>
+<rect x="59.00" y="31.75" width="24.00" height="112.25" fill="none" stroke="#000000" stroke-width="0.5"/>
+<text x="71.00" y="28.75" font-family="Arial, Helvetica, sans-serif" font-size="7" text-anchor="middle" fill="#000000">95.12</text>
+<rect x="87.00" y="26.44" width="24.00" height="117.56" fill="#ffffff" stroke="none" stroke-width="0"/>
+<rect x="87.00" y="26.44" width="24.00" height="117.56" fill="url(#h-fwd-k)" stroke="none"/>
+<rect x="87.00" y="26.44" width="24.00" height="117.56" fill="none" stroke="#000000" stroke-width="0.5"/>
+<text x="99.00" y="23.44" font-family="Arial, Helvetica, sans-serif" font-size="7" text-anchor="middle" fill="#000000">99.62</text>
+<rect x="115.00" y="26.98" width="24.00" height="117.02" fill="#c8c8c8" stroke="none" stroke-width="0"/>
+<rect x="115.00" y="26.98" width="24.00" height="117.02" fill="url(#h-dots-k)" stroke="none"/>
+<rect x="115.00" y="26.98" width="24.00" height="117.02" fill="none" stroke="#000000" stroke-width="0.5"/>
+<text x="127.00" y="23.98" font-family="Arial, Helvetica, sans-serif" font-size="7" text-anchor="middle" fill="#000000">99.17</text>
+<text x="99.00" y="155.00" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">Cricket, seed 2</text>
+<text x="99.00" y="164.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">fixed c = 0.4</text>
+<rect x="169.00" y="27.82" width="24.00" height="116.18" fill="#4d4d4d" stroke="none" stroke-width="0"/>
+<rect x="169.00" y="27.82" width="24.00" height="116.18" fill="none" stroke="#000000" stroke-width="0.5"/>
+<text x="181.00" y="24.82" font-family="Arial, Helvetica, sans-serif" font-size="7" text-anchor="middle" fill="#000000">98.46</text>
+<rect x="197.00" y="26.54" width="24.00" height="117.46" fill="#ffffff" stroke="none" stroke-width="0"/>
+<rect x="197.00" y="26.54" width="24.00" height="117.46" fill="url(#h-fwd-k)" stroke="none"/>
+<rect x="197.00" y="26.54" width="24.00" height="117.46" fill="none" stroke="#000000" stroke-width="0.5"/>
+<text x="209.00" y="23.54" font-family="Arial, Helvetica, sans-serif" font-size="7" text-anchor="middle" fill="#000000">99.54</text>
+<text x="237.00" y="140.00" font-family="Arial, Helvetica, sans-serif" font-size="7" text-anchor="middle" fill="#555555">not run</text>
+<text x="209.00" y="155.00" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">Cricket, seed 3</text>
+<text x="209.00" y="164.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">accuracy-gated 0.4</text>
+<rect x="279.00" y="86.01" width="24.00" height="57.99" fill="#4d4d4d" stroke="none" stroke-width="0"/>
+<rect x="279.00" y="86.01" width="24.00" height="57.99" fill="none" stroke="#000000" stroke-width="0.5"/>
+<text x="291.00" y="83.01" font-family="Arial, Helvetica, sans-serif" font-size="7" text-anchor="middle" fill="#000000">49.15</text>
+<rect x="307.00" y="31.79" width="24.00" height="112.21" fill="#ffffff" stroke="none" stroke-width="0"/>
+<rect x="307.00" y="31.79" width="24.00" height="112.21" fill="url(#h-fwd-k)" stroke="none"/>
+<rect x="307.00" y="31.79" width="24.00" height="112.21" fill="none" stroke="#000000" stroke-width="0.5"/>
+<text x="319.00" y="28.79" font-family="Arial, Helvetica, sans-serif" font-size="7" text-anchor="middle" fill="#000000">95.09</text>
+<text x="347.00" y="140.00" font-family="Arial, Helvetica, sans-serif" font-size="7" text-anchor="middle" fill="#555555">not run</text>
+<text x="319.00" y="155.00" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">GSM8K, seed 3</text>
+<text x="319.00" y="164.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">fixed c = 0.1</text>
+<rect x="389.00" y="50.45" width="24.00" height="93.55" fill="#4d4d4d" stroke="none" stroke-width="0"/>
+<rect x="389.00" y="50.45" width="24.00" height="93.55" fill="none" stroke="#000000" stroke-width="0.5"/>
+<text x="401.00" y="47.45" font-family="Arial, Helvetica, sans-serif" font-size="7" text-anchor="middle" fill="#000000">79.28</text>
+<rect x="417.00" y="34.63" width="24.00" height="109.37" fill="#ffffff" stroke="none" stroke-width="0"/>
+<rect x="417.00" y="34.63" width="24.00" height="109.37" fill="url(#h-fwd-k)" stroke="none"/>
+<rect x="417.00" y="34.63" width="24.00" height="109.37" fill="none" stroke="#000000" stroke-width="0.5"/>
+<text x="429.00" y="31.63" font-family="Arial, Helvetica, sans-serif" font-size="7" text-anchor="middle" fill="#000000">92.68</text>
+<rect x="445.00" y="35.66" width="24.00" height="108.34" fill="#c8c8c8" stroke="none" stroke-width="0"/>
+<rect x="445.00" y="35.66" width="24.00" height="108.34" fill="url(#h-dots-k)" stroke="none"/>
+<rect x="445.00" y="35.66" width="24.00" height="108.34" fill="none" stroke="#000000" stroke-width="0.5"/>
+<text x="457.00" y="32.66" font-family="Arial, Helvetica, sans-serif" font-size="7" text-anchor="middle" fill="#000000">91.81</text>
+<text x="429.00" y="155.00" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">GSM8K, seed 3</text>
+<text x="429.00" y="164.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">fixed c = 0.4</text>
+<rect x="48.00" y="6.00" width="10.00" height="7.00" fill="#4d4d4d" stroke="none" stroke-width="0"/>
+<rect x="48.00" y="6.00" width="10.00" height="7.00" fill="none" stroke="#000000" stroke-width="0.5"/>
+<text x="61.00" y="13.00" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="start" fill="#000000">harness (4 answers per question)</text>
+<rect x="196.00" y="6.00" width="10.00" height="7.00" fill="#ffffff" stroke="none" stroke-width="0"/>
+<rect x="196.00" y="6.00" width="10.00" height="7.00" fill="url(#h-fwd-k)" stroke="none"/>
+<rect x="196.00" y="6.00" width="10.00" height="7.00" fill="none" stroke="#000000" stroke-width="0.5"/>
+<text x="209.00" y="13.00" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="start" fill="#000000">estimate, doubled answers counted</text>
+<rect x="344.00" y="6.00" width="10.00" height="7.00" fill="#c8c8c8" stroke="none" stroke-width="0"/>
+<rect x="344.00" y="6.00" width="10.00" height="7.00" fill="url(#h-dots-k)" stroke="none"/>
+<rect x="344.00" y="6.00" width="10.00" height="7.00" fill="none" stroke="#000000" stroke-width="0.5"/>
+<text x="357.00" y="13.00" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="start" fill="#000000">raw text (1 answer per question)</text>
+<rect x="44.00" y="188.00" width="150.00" height="62.00" fill="#f4f4f4" stroke="#000000" stroke-width="0.6" rx="3"/>
+<text x="119.00" y="200.00" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000" font-weight="bold">Raw model output</text>
+<text x="119.00" y="215.00" font-family="'Courier New', Courier, monospace" font-size="7.2" text-anchor="middle" fill="#000000">... Output 3.&lt;/think&gt;3</text>
+<text x="119.00" y="225.50" font-family="'Courier New', Courier, monospace" font-size="7.2" text-anchor="middle" fill="#000000">Final answer: 3&lt;/think&gt;3</text>
+<text x="119.00" y="236.00" font-family="'Courier New', Courier, monospace" font-size="7.2" text-anchor="middle" fill="#000000">Final answer: 3</text>
+<rect x="212.00" y="188.00" width="78.00" height="62.00" fill="#f4f4f4" stroke="#000000" stroke-width="0.6" rx="3"/>
+<text x="251.00" y="200.00" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000" font-weight="bold">Server parser</text>
+<text x="251.00" y="215.00" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">removes the</text>
+<text x="251.00" y="225.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">&lt;/think&gt; markers</text>
+<line x1="197.00" y1="219.00" x2="207.00" y2="219.00" stroke="#000000" stroke-width="0.9"/>
+<path d="M210.00,219.00L205.00,216.00L205.00,222.00z" fill="#000000" stroke="none" stroke-width="0" stroke-linejoin="round"/>
+<rect x="308.00" y="188.00" width="86.00" height="62.00" fill="#f4f4f4" stroke="#000000" stroke-width="0.6" rx="3"/>
+<text x="351.00" y="200.00" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000" font-weight="bold">Copies run together</text>
+<text x="351.00" y="215.00" font-family="'Courier New', Courier, monospace" font-size="7.2" text-anchor="middle" fill="#000000">Final answer: 33</text>
+<line x1="293.00" y1="219.00" x2="303.00" y2="219.00" stroke="#000000" stroke-width="0.9"/>
+<path d="M306.00,219.00L301.00,216.00L301.00,222.00z" fill="#000000" stroke="none" stroke-width="0" stroke-linejoin="round"/>
+<rect x="412.00" y="188.00" width="72.00" height="62.00" fill="#f4f4f4" stroke="#000000" stroke-width="0.6" rx="3"/>
+<text x="448.00" y="200.00" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000" font-weight="bold">Exact check</text>
+<text x="448.00" y="215.00" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">33 ≠ 3</text>
+<text x="448.00" y="225.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">marked wrong</text>
+<line x1="397.00" y1="219.00" x2="407.00" y2="219.00" stroke="#000000" stroke-width="0.9"/>
+<path d="M410.00,219.00L405.00,216.00L405.00,222.00z" fill="#000000" stroke="none" stroke-width="0" stroke-linejoin="round"/>
+<text x="44.00" y="182.00" font-family="Arial, Helvetica, sans-serif" font-size="8.5" text-anchor="start" fill="#000000" font-weight="bold">(b)</text>
+<text x="30.00" y="13.00" font-family="Arial, Helvetica, sans-serif" font-size="8.5" text-anchor="start" fill="#000000" font-weight="bold">(a)</text>
+</svg>

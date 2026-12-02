@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="496.00pt" height="210.00pt" viewBox="0 0 496.00 210.00">
+<defs><pattern id="h-fwd-w" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M-1,5L5,-1M0,8L8,0M3,9L9,3" stroke="#ffffff" stroke-width="1.1" fill="none"/></pattern><pattern id="h-back-w" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M-1,3L5,9M0,0L8,8M3,-1L9,5" stroke="#ffffff" stroke-width="1.1" fill="none"/></pattern><pattern id="h-cross-w" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M0,4H8M4,0V8" stroke="#ffffff" stroke-width="1.1" fill="none"/></pattern><pattern id="h-horiz-w" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M0,2H8M0,6H8" stroke="#ffffff" stroke-width="1.1" fill="none"/></pattern><pattern id="h-vert-w" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M2,0V8M6,0V8" stroke="#ffffff" stroke-width="1.1" fill="none"/></pattern><pattern id="h-dots-w" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M2,2h0.01M6,6h0.01" stroke="#ffffff" stroke-width="1.6" fill="none" stroke-linecap="round"/></pattern><pattern id="h-fwd-k" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M-1,5L5,-1M0,8L8,0M3,9L9,3" stroke="#000000" stroke-width="0.6" fill="none"/></pattern><pattern id="h-back-k" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M-1,3L5,9M0,0L8,8M3,-1L9,5" stroke="#000000" stroke-width="0.6" fill="none"/></pattern><pattern id="h-cross-k" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M0,4H8M4,0V8" stroke="#000000" stroke-width="0.6" fill="none"/></pattern><pattern id="h-horiz-k" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M0,2H8M0,6H8" stroke="#000000" stroke-width="0.6" fill="none"/></pattern><pattern id="h-vert-k" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M2,0V8M6,0V8" stroke="#000000" stroke-width="0.6" fill="none"/></pattern><pattern id="h-dots-k" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale(0.6)"><path d="M2,2h0.01M6,6h0.01" stroke="#000000" stroke-width="1.6" fill="none" stroke-linecap="round"/></pattern></defs>
+<rect x="0" y="0" width="496.00" height="210.00" fill="#ffffff"/>
+<line x1="40.00" y1="168.00" x2="172.00" y2="168.00" stroke="#dddddd" stroke-width="0.4"/>
+<line x1="37.00" y1="168.00" x2="40.00" y2="168.00" stroke="#000000" stroke-width="0.6"/>
+<text x="35.00" y="170.60" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="end" fill="#000000">0.0</text>
+<line x1="40.00" y1="138.00" x2="172.00" y2="138.00" stroke="#dddddd" stroke-width="0.4"/>
+<line x1="37.00" y1="138.00" x2="40.00" y2="138.00" stroke="#000000" stroke-width="0.6"/>
+<text x="35.00" y="140.60" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="end" fill="#000000">0.2</text>
+<line x1="40.00" y1="108.00" x2="172.00" y2="108.00" stroke="#dddddd" stroke-width="0.4"/>
+<line x1="37.00" y1="108.00" x2="40.00" y2="108.00" stroke="#000000" stroke-width="0.6"/>
+<text x="35.00" y="110.60" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="end" fill="#000000">0.4</text>
+<line x1="40.00" y1="78.00" x2="172.00" y2="78.00" stroke="#dddddd" stroke-width="0.4"/>
+<line x1="37.00" y1="78.00" x2="40.00" y2="78.00" stroke="#000000" stroke-width="0.6"/>
+<text x="35.00" y="80.60" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="end" fill="#000000">0.6</text>
+<line x1="40.00" y1="48.00" x2="172.00" y2="48.00" stroke="#dddddd" stroke-width="0.4"/>
+<line x1="37.00" y1="48.00" x2="40.00" y2="48.00" stroke="#000000" stroke-width="0.6"/>
+<text x="35.00" y="50.60" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="end" fill="#000000">0.8</text>
+<line x1="40.00" y1="18.00" x2="172.00" y2="18.00" stroke="#dddddd" stroke-width="0.4"/>
+<line x1="37.00" y1="18.00" x2="40.00" y2="18.00" stroke="#000000" stroke-width="0.6"/>
+<text x="35.00" y="20.60" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="end" fill="#000000">1.0</text>
+<line x1="40.00" y1="168.00" x2="40.00" y2="171.00" stroke="#000000" stroke-width="0.6"/>
+<text x="40.00" y="179.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">1</text>
+<line x1="82.51" y1="168.00" x2="82.51" y2="171.00" stroke="#000000" stroke-width="0.6"/>
+<text x="82.51" y="179.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">20</text>
+<line x1="127.25" y1="168.00" x2="127.25" y2="171.00" stroke="#000000" stroke-width="0.6"/>
+<text x="127.25" y="179.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">40</text>
+<line x1="172.00" y1="168.00" x2="172.00" y2="171.00" stroke="#000000" stroke-width="0.6"/>
+<text x="172.00" y="179.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">60</text>
+<line x1="40.00" y1="18.00" x2="40.00" y2="168.00" stroke="#000000" stroke-width="0.6"/>
+<line x1="40.00" y1="168.00" x2="172.00" y2="168.00" stroke="#000000" stroke-width="0.6"/>
+<text x="106.00" y="192.00" font-family="Arial, Helvetica, sans-serif" font-size="8.0" text-anchor="middle" fill="#000000">Training step</text>
+<text x="15.00" y="93.00" font-family="Arial, Helvetica, sans-serif" font-size="8.0" text-anchor="middle" fill="#000000" transform="rotate(-90 15.00 93.00)">Length coefficient c</text>
+<text x="40.00" y="13.00" font-family="Arial, Helvetica, sans-serif" font-size="8.5" text-anchor="start" fill="#000000" font-weight="bold">(a) target-length</text>
+<path d="M40.00,157.26L42.24,145.46L44.47,134.43L46.71,122.47L48.95,110.56L51.19,100.86L53.42,90.34L55.66,80.39L57.90,71.11L60.14,61.71L62.37,53.66L64.61,47.61L66.85,42.66L69.08,38.28L71.32,34.92L73.56,32.72L75.80,30.91L78.03,29.97L80.27,29.76L82.51,29.81L84.75,30.53L86.98,30.97L89.22,31.62L91.46,31.83L93.69,32.55L95.93,33.39L98.17,34.43L100.41,35.49L102.64,36.60L104.88,37.86L107.12,39.28L109.36,40.71L111.59,42.27L113.83,43.79L116.07,45.25L118.31,46.75L120.54,48.15L122.78,49.55L125.02,50.86L127.25,52.29L129.49,53.70L131.73,55.08L133.97,56.51L136.20,57.90L138.44,59.19L140.68,60.54L142.92,62.01L145.15,63.45L147.39,64.82L149.63,66.27L151.86,67.84L154.10,69.27L156.34,70.77L158.58,72.33L160.81,73.88L163.05,75.47L165.29,77.06L167.53,78.78L169.76,80.43L172.00,82.00" fill="none" stroke="#56B4E9" stroke-width="1.4" stroke-linejoin="round"/>
+<path d="M40.00,156.74L42.24,145.40L44.47,134.18L46.71,122.13L48.95,109.92L51.19,99.91L53.42,89.95L55.66,81.87L57.90,75.11L60.14,68.98L62.37,64.11L64.61,61.00L66.85,57.73L69.08,55.43L71.32,54.00L73.56,52.81L75.80,52.09L78.03,51.90L80.27,51.99L82.51,52.58L84.75,53.36L86.98,53.95L89.22,54.69L91.46,55.26L93.69,55.76L95.93,55.89L98.17,55.99L100.41,56.43L102.64,56.66L104.88,56.85L107.12,57.15L109.36,57.39L111.59,57.97L113.83,58.36L116.07,58.83L118.31,59.64L120.54,60.59L122.78,61.60L125.02,62.58L127.25,63.70L129.49,64.93L131.73,66.28L133.97,67.78L136.20,69.30L138.44,70.84L140.68,72.42L142.92,73.98L145.15,75.56L147.39,77.06L149.63,78.57L151.86,80.01L154.10,81.62L156.34,83.14L158.58,84.77L160.81,86.43L163.05,88.26L165.29,90.15L167.53,92.14L169.76,94.14L172.00,96.17" fill="none" stroke="#56B4E9" stroke-width="1.4" stroke-dasharray="5 2" stroke-linejoin="round"/>
+<path d="M40.00,156.28L42.24,145.22L44.47,132.27L46.71,121.78L48.95,110.21L51.19,99.24L53.42,87.57L55.66,77.16L57.90,67.26L60.14,58.86L62.37,52.35L64.61,47.82L66.85,44.57L69.08,42.75L71.32,41.37L73.56,40.23L75.80,39.84L78.03,39.71L80.27,39.86L82.51,40.41L84.75,41.22L86.98,41.98L89.22,42.69L91.46,43.77L93.69,44.72L95.93,45.50L98.17,46.47L100.41,47.34L102.64,48.38L104.88,49.47L107.12,50.45L109.36,51.41L111.59,52.29L113.83,52.11L116.07,52.02L118.31,52.09L120.54,50.69L122.78,49.50L125.02,48.63L127.25,46.75L129.49,45.00L131.73,43.65L133.97,43.59L136.20,43.16L138.44,42.30L140.68,41.72L142.92,42.14L145.15,42.00L147.39,42.57L149.63,42.97L151.86,43.67L154.10,44.24L156.34,44.97L158.58,46.00L160.81,47.19L163.05,48.61L165.29,49.88L167.53,51.48L169.76,53.18L172.00,54.75" fill="none" stroke="#56B4E9" stroke-width="1.4" stroke-dasharray="1.5 2" stroke-linejoin="round"/>
+<line x1="113.83" y1="124.90" x2="131.83" y2="124.90" stroke="#56B4E9" stroke-width="1.4"/>
+<text x="135.83" y="127.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="start" fill="#000000">seed 1</text>
+<line x1="113.83" y1="134.90" x2="131.83" y2="134.90" stroke="#56B4E9" stroke-width="1.4" stroke-dasharray="5 2"/>
+<text x="135.83" y="137.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="start" fill="#000000">seed 2</text>
+<line x1="113.83" y1="144.90" x2="131.83" y2="144.90" stroke="#56B4E9" stroke-width="1.4" stroke-dasharray="1.5 2"/>
+<text x="135.83" y="147.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="start" fill="#000000">seed 3</text>
+<line x1="214.00" y1="168.00" x2="346.00" y2="168.00" stroke="#dddddd" stroke-width="0.4"/>
+<line x1="211.00" y1="168.00" x2="214.00" y2="168.00" stroke="#000000" stroke-width="0.6"/>
+<text x="209.00" y="170.60" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="end" fill="#000000">50</text>
+<line x1="214.00" y1="139.81" x2="346.00" y2="139.81" stroke="#dddddd" stroke-width="0.4"/>
+<line x1="211.00" y1="139.81" x2="214.00" y2="139.81" stroke="#000000" stroke-width="0.6"/>
+<text x="209.00" y="142.41" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="end" fill="#000000">100</text>
+<line x1="214.00" y1="111.63" x2="346.00" y2="111.63" stroke="#dddddd" stroke-width="0.4"/>
+<line x1="211.00" y1="111.63" x2="214.00" y2="111.63" stroke="#000000" stroke-width="0.6"/>
+<text x="209.00" y="114.23" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="end" fill="#000000">200</text>
+<line x1="214.00" y1="74.37" x2="346.00" y2="74.37" stroke="#dddddd" stroke-width="0.4"/>
+<line x1="211.00" y1="74.37" x2="214.00" y2="74.37" stroke="#000000" stroke-width="0.6"/>
+<text x="209.00" y="76.97" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="end" fill="#000000">500</text>
+<line x1="214.00" y1="46.19" x2="346.00" y2="46.19" stroke="#dddddd" stroke-width="0.4"/>
+<line x1="211.00" y1="46.19" x2="214.00" y2="46.19" stroke="#000000" stroke-width="0.6"/>
+<text x="209.00" y="48.79" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="end" fill="#000000">1,000</text>
+<line x1="214.00" y1="18.00" x2="346.00" y2="18.00" stroke="#dddddd" stroke-width="0.4"/>
+<line x1="211.00" y1="18.00" x2="214.00" y2="18.00" stroke="#000000" stroke-width="0.6"/>
+<text x="209.00" y="20.60" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="end" fill="#000000">2,000</text>
+<line x1="214.00" y1="168.00" x2="214.00" y2="171.00" stroke="#000000" stroke-width="0.6"/>
+<text x="214.00" y="179.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">1</text>
+<line x1="256.51" y1="168.00" x2="256.51" y2="171.00" stroke="#000000" stroke-width="0.6"/>
+<text x="256.51" y="179.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">20</text>
+<line x1="301.25" y1="168.00" x2="301.25" y2="171.00" stroke="#000000" stroke-width="0.6"/>
+<text x="301.25" y="179.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">40</text>
+<line x1="346.00" y1="168.00" x2="346.00" y2="171.00" stroke="#000000" stroke-width="0.6"/>
+<text x="346.00" y="179.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">60</text>
+<line x1="214.00" y1="18.00" x2="214.00" y2="168.00" stroke="#000000" stroke-width="0.6"/>
+<line x1="214.00" y1="168.00" x2="346.00" y2="168.00" stroke="#000000" stroke-width="0.6"/>
+<text x="280.00" y="192.00" font-family="Arial, Helvetica, sans-serif" font-size="8.0" text-anchor="middle" fill="#000000">Training step</text>
+<text x="185.00" y="93.00" font-family="Arial, Helvetica, sans-serif" font-size="8.0" text-anchor="middle" fill="#000000" transform="rotate(-90 185.00 93.00)">Tokens, correct answers (log)</text>
+<text x="214.00" y="13.00" font-family="Arial, Helvetica, sans-serif" font-size="8.5" text-anchor="start" fill="#000000" font-weight="bold">(b) target-length</text>
+<path d="M214.00,39.71L216.24,36.67L218.47,38.87L220.71,36.29L222.95,36.40L225.19,42.88L227.42,40.37L229.66,42.10L231.90,44.31L234.14,43.88L236.37,48.55L238.61,56.74L240.85,61.97L243.08,64.97L245.32,71.05L247.56,79.20L249.80,82.47L252.03,90.41L254.27,98.80L256.51,102.36L258.75,112.68L260.98,108.09L263.22,111.59L265.46,104.50L267.69,112.83L269.93,114.76L272.17,118.99L274.41,119.18L276.64,120.42L278.88,123.85L281.12,127.85L283.36,127.67L285.59,131.56L287.83,130.16L290.07,129.02L292.31,129.46L294.54,127.07L296.78,127.04L299.02,125.30L301.25,127.61L303.49,127.55L305.73,126.69L307.97,127.94L310.20,126.90L312.44,124.23L314.68,126.07L316.92,128.90L319.15,128.04L321.39,126.37L323.63,128.74L325.86,131.63L328.10,127.88L330.34,129.84L332.58,131.46L334.81,131.13L337.05,132.16L339.29,132.13L341.53,136.42L343.76,134.31L346.00,131.86" fill="none" stroke="#56B4E9" stroke-width="1.4" stroke-linejoin="round"/>
+<path d="M214.00,38.20L216.24,37.97L218.47,38.31L220.71,36.04L222.95,35.59L225.19,41.95L227.42,42.08L229.66,48.46L231.90,53.58L234.14,56.41L236.37,62.32L238.61,72.65L240.85,71.68L243.08,78.37L245.32,85.72L247.56,88.10L249.80,92.86L252.03,99.02L254.27,102.85L256.51,110.47L258.75,113.65L260.98,110.67L263.22,112.99L265.46,110.31L267.69,108.75L269.93,103.59L272.17,102.96L274.41,107.88L276.64,104.78L278.88,104.50L281.12,105.89L283.36,104.86L285.59,110.35L287.83,107.39L290.07,108.44L292.31,114.32L294.54,116.92L296.78,118.60L299.02,117.48L301.25,120.68L303.49,123.25L305.73,125.79L307.97,129.59L310.20,130.16L312.44,131.36L314.68,131.56L316.92,131.53L319.15,131.96L321.39,129.65L323.63,130.16L325.86,128.34L328.10,132.71L330.34,130.74L332.58,133.05L334.81,134.67L337.05,139.86L339.29,141.64L341.53,146.09L343.76,146.23L346.00,147.29" fill="none" stroke="#56B4E9" stroke-width="1.4" stroke-dasharray="5 2" stroke-linejoin="round"/>
+<path d="M214.00,36.93L216.24,38.75L218.47,33.66L220.71,40.49L222.95,37.29L225.19,39.03L227.42,37.06L229.66,40.69L231.90,42.30L234.14,47.33L236.37,54.67L238.61,64.17L240.85,71.73L243.08,82.23L245.32,86.30L247.56,88.47L249.80,96.53L252.03,99.97L254.27,103.53L256.51,110.05L258.75,114.23L260.98,113.52L263.22,112.72L265.46,119.62L267.69,116.92L269.93,113.89L272.17,117.67L274.41,115.58L276.64,118.53L278.88,120.12L281.12,117.79L283.36,117.13L285.59,115.85L287.83,99.26L290.07,100.39L292.31,102.54L294.54,85.98L296.78,87.95L299.02,91.24L301.25,81.93L303.49,82.87L305.73,86.46L307.97,100.82L310.20,96.01L312.44,91.38L314.68,94.32L316.92,107.74L319.15,99.79L321.39,110.21L323.63,107.66L325.86,111.98L328.10,110.19L330.34,113.14L332.58,118.84L334.81,121.78L337.05,127.79L339.29,124.07L341.53,132.54L343.76,135.24L346.00,132.23" fill="none" stroke="#56B4E9" stroke-width="1.4" stroke-dasharray="1.5 2" stroke-linejoin="round"/>
+<line x1="214.00" y1="101.59" x2="346.00" y2="101.59" stroke="#000000" stroke-width="0.8" stroke-dasharray="4 3"/>
+<line x1="260.98" y1="32.92" x2="278.98" y2="32.92" stroke="#000000" stroke-width="0.8" stroke-dasharray="4 3"/>
+<text x="282.98" y="35.52" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="start" fill="#000000">target, 256 tokens</text>
+<text x="356.00" y="13.00" font-family="Arial, Helvetica, sans-serif" font-size="8.5" text-anchor="start" fill="#000000" font-weight="bold">(c) accuracy-gated</text>
+<rect x="399.20" y="25.50" width="1.60" height="25.00" fill="#D55E00" stroke="none" stroke-width="0"/>
+<rect x="404.00" y="25.50" width="80.00" height="25.00" fill="#D55E00" stroke="none" stroke-width="0"/>
+<rect x="388.00" y="25.50" width="96.00" height="25.00" fill="none" stroke="#000000" stroke-width="0.5"/>
+<text x="384.00" y="40.60" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="end" fill="#000000">seed 1</text>
+<rect x="400.80" y="66.50" width="83.20" height="25.00" fill="#D55E00" stroke="none" stroke-width="0"/>
+<rect x="388.00" y="66.50" width="96.00" height="25.00" fill="none" stroke="#000000" stroke-width="0.5"/>
+<text x="384.00" y="81.60" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="end" fill="#000000">seed 2</text>
+<rect x="399.20" y="107.50" width="84.80" height="25.00" fill="#D55E00" stroke="none" stroke-width="0"/>
+<rect x="388.00" y="107.50" width="96.00" height="25.00" fill="none" stroke="#000000" stroke-width="0.5"/>
+<text x="384.00" y="122.60" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="end" fill="#000000">seed 3</text>
+<line x1="388.80" y1="168.00" x2="388.80" y2="171.00" stroke="#000000" stroke-width="0.6"/>
+<text x="388.80" y="179.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">1</text>
+<line x1="419.20" y1="168.00" x2="419.20" y2="171.00" stroke="#000000" stroke-width="0.6"/>
+<text x="419.20" y="179.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">20</text>
+<line x1="451.20" y1="168.00" x2="451.20" y2="171.00" stroke="#000000" stroke-width="0.6"/>
+<text x="451.20" y="179.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">40</text>
+<line x1="483.20" y1="168.00" x2="483.20" y2="171.00" stroke="#000000" stroke-width="0.6"/>
+<text x="483.20" y="179.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="middle" fill="#000000">60</text>
+<line x1="388.00" y1="168.00" x2="484.00" y2="168.00" stroke="#000000" stroke-width="0.6"/>
+<text x="436.00" y="192.00" font-family="Arial, Helvetica, sans-serif" font-size="8.0" text-anchor="middle" fill="#000000">Training step</text>
+<rect x="390.00" y="148.50" width="10.00" height="7.00" fill="#D55E00" stroke="#000000" stroke-width="0.5"/>
+<text x="403.00" y="155.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="start" fill="#000000">c = 0.4</text>
+<rect x="440.00" y="148.50" width="10.00" height="7.00" fill="#ffffff" stroke="#000000" stroke-width="0.5"/>
+<text x="453.00" y="155.50" font-family="Arial, Helvetica, sans-serif" font-size="7.5" text-anchor="start" fill="#000000">c = 0</text>
+</svg>
