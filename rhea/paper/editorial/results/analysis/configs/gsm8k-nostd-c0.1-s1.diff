@@ -1,0 +1,17 @@
+--- reference:gsm8k-c0-s1
++++ gsm8k-nostd-c0.1-s1
+@@ -32 +32 @@
+-  - data_path: /lustre/fsw/general_sa/bbalakreshna/nemo-rl/data-gsm8k/train.jsonl
++  - data_path: /lustre/fsw/general_sa/bbalakreshna/nemo-rl/data-gsm8k-nostd/train.jsonl
+@@ -42 +42 @@
+-  - data_path: /lustre/fsw/general_sa/bbalakreshna/nemo-rl/data-gsm8k/validation.jsonl
++  - data_path: /lustre/fsw/general_sa/bbalakreshna/nemo-rl/data-gsm8k-nostd/validation.jsonl
+@@ -118 +118 @@
+-    - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml
++    - resources_servers/cricket_qa/configs/cricket_qa_<RUN>.yaml
+@@ -129 +129 @@
+-    normalize_rewards: true
++    normalize_rewards: false
+@@ -156 +156 @@
+-  normalize_rewards: true
++  normalize_rewards: false

@@ -1,0 +1,11 @@
+--- reference:gsm8k-c0-s1
++++ gsm8k-c0.1-s2
+@@ -37 +37 @@
+-    seed: 1
++    seed: 2
+@@ -118 +118 @@
+-    - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml
++    - resources_servers/cricket_qa/configs/cricket_qa_len0.1.yaml
+@@ -172 +172 @@
+-  seed: 1
++  seed: 2

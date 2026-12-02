@@ -1,0 +1,5 @@
+--- reference:gsm8k-c0-s1
++++ gsm8k-lagr-c0-s1
+@@ -118 +118 @@
+-    - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml
++    - resources_servers/cricket_qa/configs/cricket_qa_<RUN>.yaml

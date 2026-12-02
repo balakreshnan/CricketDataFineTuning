@@ -1,0 +1,41 @@
+run	changed_lines	changed_keys
+sweep-c0-s1	8	- data_path, max_val_samples, val_batch_size
+sweep-c0-s2	12	- data_path, max_val_samples, seed, val_batch_size
+sweep-c0-s3	12	- data_path, max_val_samples, seed, val_batch_size
+sweep-c0.1-s1	10	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_len0.1.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, max_val_samples, val_batch_size
+sweep-c0.1-s2	14	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_len0.1.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, max_val_samples, seed, val_batch_size
+sweep-c0.1-s3	18	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_len0.1.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, max_val_samples, nemo_gym_log_dir, seed, val_batch_size
+sweep-c0.1-s4	18	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_len0.1.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, max_val_samples, nemo_gym_log_dir, seed, val_batch_size
+sweep-c0.1-s5	18	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_len0.1.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, max_val_samples, nemo_gym_log_dir, seed, val_batch_size
+sweep-c0.4-s1	14	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_len0.4.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, max_val_samples, nemo_gym_log_dir, val_batch_size
+sweep-c0.4-s2	18	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_len0.4.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, max_val_samples, nemo_gym_log_dir, seed, val_batch_size
+sweep-c0.4-s3	18	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_len0.4.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, max_val_samples, nemo_gym_log_dir, seed, val_batch_size
+sweep-c0.4-s4	18	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_len0.4.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, max_val_samples, nemo_gym_log_dir, seed, val_batch_size
+sweep-c0.4-s5	18	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_len0.4.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, max_val_samples, nemo_gym_log_dir, seed, val_batch_size
+sweep-c1.0-s1	14	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len1.0.yaml, log_dir, max_val_samples, nemo_gym_log_dir, val_batch_size
+sweep-c1.0-s2	18	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len1.0.yaml, log_dir, max_val_samples, nemo_gym_log_dir, seed, val_batch_size
+sweep-c1.0-s3	18	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len1.0.yaml, log_dir, max_val_samples, nemo_gym_log_dir, seed, val_batch_size
+gated-c0.4-s1	14	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_<RUN>.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, max_val_samples, nemo_gym_log_dir, val_batch_size
+lagr-c0-s1	14	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_<RUN>.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, max_val_samples, nemo_gym_log_dir, val_batch_size
+gated-c0.4-s2	18	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_<RUN>.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, max_val_samples, nemo_gym_log_dir, seed, val_batch_size
+lagr-c0-s2	18	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_<RUN>.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, max_val_samples, nemo_gym_log_dir, seed, val_batch_size
+gated-c0.4-s3	18	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_<RUN>.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, max_val_samples, nemo_gym_log_dir, seed, val_batch_size
+lagr-c0-s3	18	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_<RUN>.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, max_val_samples, nemo_gym_log_dir, seed, val_batch_size
+gsm8k-c0-s1	0	
+gsm8k-c0-s2	4	seed
+gsm8k-c0-s3	4	seed
+gsm8k-c0.1-s1	6	- resources_servers/cricket_qa/configs/cricket_qa_len0.1.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, nemo_gym_log_dir
+gsm8k-c0.1-s2	6	- resources_servers/cricket_qa/configs/cricket_qa_len0.1.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, seed
+gsm8k-c0.1-s3	10	- resources_servers/cricket_qa/configs/cricket_qa_len0.1.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, nemo_gym_log_dir, seed
+gsm8k-c0.4-s1	6	- resources_servers/cricket_qa/configs/cricket_qa_len0.4.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, nemo_gym_log_dir
+gsm8k-c0.4-s2	10	- resources_servers/cricket_qa/configs/cricket_qa_len0.4.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, nemo_gym_log_dir, seed
+gsm8k-c0.4-s3	10	- resources_servers/cricket_qa/configs/cricket_qa_len0.4.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, nemo_gym_log_dir, seed
+gsm8k-gated-c0.4-s1	6	- resources_servers/cricket_qa/configs/cricket_qa_<RUN>.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, nemo_gym_log_dir
+gsm8k-lagr-c0-s1	2	- resources_servers/cricket_qa/configs/cricket_qa_<RUN>.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml
+gsm8k-gated-c0.4-s2	10	- resources_servers/cricket_qa/configs/cricket_qa_<RUN>.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, nemo_gym_log_dir, seed
+gsm8k-lagr-c0-s2	6	- resources_servers/cricket_qa/configs/cricket_qa_<RUN>.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, seed
+gsm8k-nostd-c0-s1	10	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_<RUN>.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, normalize_rewards
+gsm8k-nostd-c0.1-s1	10	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_<RUN>.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, normalize_rewards
+gsm8k-nostd-c0.4-s1	14	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_<RUN>.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, nemo_gym_log_dir, normalize_rewards
+gsm8k-rerun-c0.4-s3	14	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_<RUN>.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, nemo_gym_log_dir, seed
+gsm8k-fmtfix-c0.4-s3	14	- data_path, - resources_servers/cricket_qa/configs/cricket_qa_<RUN>.yaml, - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml, log_dir, nemo_gym_log_dir, seed

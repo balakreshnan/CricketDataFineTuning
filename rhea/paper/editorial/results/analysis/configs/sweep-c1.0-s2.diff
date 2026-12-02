@@ -1,0 +1,28 @@
+--- reference:gsm8k-c0-s1
++++ sweep-c1.0-s2
+@@ -32 +32 @@
+-  - data_path: /lustre/fsw/general_sa/bbalakreshna/nemo-rl/data-gsm8k/train.jsonl
++  - data_path: /lustre/fsw/general_sa/bbalakreshna/nemo-rl/data/train.jsonl
+@@ -37 +37 @@
+-    seed: 1
++    seed: 2
+@@ -42 +42 @@
+-  - data_path: /lustre/fsw/general_sa/bbalakreshna/nemo-rl/data-gsm8k/validation.jsonl
++  - data_path: /lustre/fsw/general_sa/bbalakreshna/nemo-rl/data/validation.jsonl
+@@ -118,2 +118,2 @@
+-    - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml
+-    nemo_gym_log_dir: /lustre/fsw/general_sa/bbalakreshna/nemo-rl/runs/<RUN>/logs/exp_002/nemo_gym
++    - resources_servers/cricket_qa/configs/cricket_qa_len1.0.yaml
++    nemo_gym_log_dir: /lustre/fsw/general_sa/bbalakreshna/nemo-rl/runs/<RUN>/logs/exp_001/nemo_gym
+@@ -155 +155 @@
+-  max_val_samples: 1319
++  max_val_samples: 600
+@@ -172 +172 @@
+-  seed: 1
++  seed: 2
+@@ -181 +181 @@
+-  val_batch_size: 1319
++  val_batch_size: 600
+@@ -190 +190 @@
+-  log_dir: /lustre/fsw/general_sa/bbalakreshna/nemo-rl/runs/<RUN>/logs/exp_002
++  log_dir: /lustre/fsw/general_sa/bbalakreshna/nemo-rl/runs/<RUN>/logs/exp_001

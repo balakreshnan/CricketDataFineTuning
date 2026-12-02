@@ -1,0 +1,65 @@
+name	task	setting	seed	kind	answers	accuracy_pct	acc_lo	acc_hi	mean_tokens	tok_lo	tok_hi	median_tokens	p95_tokens	truncated_pct	answers_per_s	mwh_per_answer	mwh_per_correct	avg_power_w	energy_method
+cricket-base-eval1	cricket	base	1	base	2400	86.5	84.71	88.29	1564.7	1512.8	1616.8	1126	4096	9.42					
+cricket-base-eval2	cricket	base	2	base	2400	86.25	84.5	87.96	1605.1	1551.4	1658.5	1144	4096	10.12	5.01	81.71	94.73	1474	mean power (15 s nvidia-smi) x duration
+sweep-c0-s1	cricket	c=0	1	sweep	2400	99.79	99.58	99.96	844.9	830.5	859.4	762	1490	0.04	7.1	49.38	49.49	1262	mean power (15 s nvidia-smi) x duration
+sweep-c0-s2	cricket	c=0	2	sweep	2400	99.88	99.71	100.0	1033.6	1019.4	1047.9	982	1621	0.0	6.11	61.09	61.17	1343	mean power (15 s nvidia-smi) x duration
+sweep-c0-s3	cricket	c=0	3	sweep	2400	99.88	99.71	100.0	896.0	887.1	904.9	866	1300	0.0	6.8	51.95	52.02	1272	mean power (15 s nvidia-smi) x duration
+sweep-c0.1-s1	cricket	c=0.1	1	sweep	2400	99.88	99.67	100.0	350.9	343.2	358.5	335	612	0.0	11.88	23.2	23.22	992	mean power (15 s nvidia-smi) x duration
+sweep-c0.1-s2	cricket	c=0.1	2	sweep	2400	98.54	97.96	99.04	265.8	258.3	273.6	217	596	0.0	14.55	18.18	18.45	952	mean power (15 s nvidia-smi) x duration
+sweep-c0.1-s3	cricket	c=0.1	3	sweep	2400	99.79	99.58	99.96	155.0	152.2	157.6	143	273	0.0	17.52	14.47	14.5	913	mean power (15 s nvidia-smi) x duration
+sweep-c0.1-s4	cricket	c=0.1	4	sweep	2400	98.46	97.96	98.92	191.8	187.9	195.6	168	362	0.0	15.29	15.49	15.73	853	mean power (15 s nvidia-smi) x duration
+sweep-c0.1-s5	cricket	c=0.1	5	sweep	2400	99.75	99.54	99.92	278.2	270.5	285.8	238	570	0.0	13.19	20.37	20.42	967	mean power (15 s nvidia-smi) x duration
+sweep-c0.4-s1	cricket	c=0.4	1	sweep	2400	99.62	99.33	99.88	154.5	151.3	157.8	137	274	0.0	16.55	13.02	13.07	776	mean power (15 s nvidia-smi) x duration
+sweep-c0.4-s2	cricket	c=0.4	2	sweep	2400	95.12	94.25	95.92	126.0	123.7	128.3	107	243	0.0	17.14	11.86	12.46	732	mean power (15 s nvidia-smi) x duration
+sweep-c0.4-s3	cricket	c=0.4	3	sweep	2400	96.83	96.04	97.58	90.0	87.2	94.1	78	157	0.04	18.05	11.05	11.41	718	mean power (15 s nvidia-smi) x duration
+sweep-c0.4-s4	cricket	c=0.4	4	sweep	2400	99.38	98.88	99.75	200.1	195.2	205.0	164	400	0.0	15.69	14.78	14.87	835	mean power (15 s nvidia-smi) x duration
+sweep-c0.4-s5	cricket	c=0.4	5	sweep	2400	99.29	98.79	99.67	128.7	126.8	130.5	118	203	0.0	17.27	10.95	11.03	681	mean power (15 s nvidia-smi) x duration
+sweep-c1.0-s1	cricket	c=1.0	1	sweep	2400	97.5	96.42	98.5	77.5	76.7	78.3	71	112	0.0	19.35	8.75	8.98	610	mean power (15 s nvidia-smi) x duration
+sweep-c1.0-s2	cricket	c=1.0	2	sweep	2400	99.67	99.38	99.88	77.4	76.3	78.5	72	117	0.0	21.24	10.47	10.51	801	mean power (15 s nvidia-smi) x duration
+sweep-c1.0-s3	cricket	c=1.0	3	sweep	2400	98.33	97.62	98.96	66.5	65.6	67.5	63	105	0.0	21.62	9.12	9.27	710	mean power (15 s nvidia-smi) x duration
+gated-c0.4-s1	cricket	gated 0.4	1	sweep	2400	99.33	98.92	99.67	95.9	94.6	97.3	84	151	0.0	18.9	9.85	9.91	670	mean power (15 s nvidia-smi) x duration
+lagr-c0-s1	cricket	target-length	1	sweep	2400	99.71	99.46	99.92	128.3	126.2	130.6	116	194	0.0	17.14	12.49	12.52	771	mean power (15 s nvidia-smi) x duration
+gated-c0.4-s2	cricket	gated 0.4	2	sweep	2400	98.92	98.38	99.38	83.4	82.3	84.5	79	129	0.0	20.51	9.7	9.81	716	mean power (15 s nvidia-smi) x duration
+lagr-c0-s2	cricket	target-length	2	sweep	2400	99.17	98.75	99.5	90.2	89.0	91.4	84	133	0.0	18.6	10.95	11.04	733	mean power (15 s nvidia-smi) x duration
+gated-c0.4-s3	cricket	gated 0.4	3	sweep	2400	98.46	97.92	98.96	167.3	164.4	170.2	142	303	0.0	15.89	14.6	14.83	835	mean power (15 s nvidia-smi) x duration
+lagr-c0-s3	cricket	target-length	3	sweep	2400	98.46	97.92	98.96	106.8	104.6	109.0	98	196	0.0	17.91	11.68	11.87	753	mean power (15 s nvidia-smi) x duration
+gsm8k-base	gsm8k	base	1	base	5276	91.91	90.54	93.16	776.2	726.8	826.9	379	4096	6.05	11.04	35.75	38.9	1420	mean power (15 s nvidia-smi) x duration
+gsm8k-c0-s1	gsm8k	c=0	1	sweep	5276	95.92	94.94	96.83	451.5	422.5	481.5	257	1467	1.0	13.16	27.63	28.8	1308	mean power (15 s nvidia-smi) x duration
+gsm8k-c0-s2	gsm8k	c=0	2	sweep	5276	95.53	94.5	96.46	252.7	241.7	264.7	200	500	0.09	17.07	18.6	19.47	1143	mean power (15 s nvidia-smi) x duration
+gsm8k-c0-s3	gsm8k	c=0	3	sweep	5276	95.74	94.73	96.66	434.5	406.4	464.0	268	1311	1.12	13.36	26.4	27.58	1269	mean power (15 s nvidia-smi) x duration
+gsm8k-c0.1-s1	gsm8k	c=0.1	1	sweep	5276	96.11	95.19	96.99	201.0	188.6	214.7	138	474	0.17	20.06	14.67	15.26	1059	mean power (15 s nvidia-smi) x duration
+gsm8k-c0.1-s2	gsm8k	c=0.1	2	sweep	5276	95.85	94.84	96.78	173.8	162.4	186.6	113	472	0.11	22.36	12.41	12.95	999	mean power (15 s nvidia-smi) x duration
+gsm8k-c0.1-s3	gsm8k	c=0.1	3	sweep	5276	49.15	47.55	50.7	218.7	209.6	227.9	161	527	0.0	21.19	13.65	27.77	1041	mean power (15 s nvidia-smi) x duration
+gsm8k-c0.4-s1	gsm8k	c=0.4	1	sweep	5276	94.37	93.29	95.41	88.3	84.7	91.9	65	222	0.0	25.37	9.07	9.62	829	mean power (15 s nvidia-smi) x duration
+gsm8k-c0.4-s2	gsm8k	c=0.4	2	sweep	5276	95.68	94.69	96.59	101.3	98.5	104.2	87	200	0.0	27.2	9.14	9.55	894	mean power (15 s nvidia-smi) x duration
+gsm8k-c0.4-s3	gsm8k	c=0.4	3	sweep	5276	79.28	77.73	80.74	119.4	113.7	125.6	87	258	0.17	25.86	9.68	12.21	901	mean power (15 s nvidia-smi) x duration
+gsm8k-gated-c0.4-s1	gsm8k	gated 0.4	1	sweep	5276	95.32	94.26	96.3	188.8	174.9	203.7	102	589	0.15	20.06	13.4	14.06	968	mean power (15 s nvidia-smi) x duration
+gsm8k-lagr-c0-s1	gsm8k	target-length	1	sweep	5276	95.53	94.47	96.47	188.9	175.5	203.5	120	470	0.15	20.94	13.9	14.55	1048	mean power (15 s nvidia-smi) x duration
+gsm8k-gated-c0.4-s2	gsm8k	gated 0.4	2	sweep	5276	95.32	94.29	96.27	109.9	104.9	115.2	79	285	0.0	26.38	8.97	9.41	852	mean power (15 s nvidia-smi) x duration
+gsm8k-lagr-c0-s2	gsm8k	target-length	2	sweep	5276	92.04	90.71	93.29	506.9	463.0	552.3	191	3267	4.28	11.96	28.6	31.07	1232	mean power (15 s nvidia-smi) x duration
+cricket-base-16k	cricket	base 16k	1	control	2400	94.92	93.75	96.0	1926.1	1816.9	2043.0	1122	6307	0.54	4.15	89.05	93.82	1330	nvml_counter
+cricket-base-32k	cricket	base 32k	1	control	2400	95.83	94.88	96.75	1954.3	1840.8	2075.0	1149	6051	0.04	4.27	89.71	93.61	1378	nvml_counter
+cricket-base-concise	cricket	base concise 4k	1	control	2400	89.04	87.38	90.67	1348.1	1301.4	1394.8	950	4096	5.83	5.64	62.81	70.54	1275	nvml_counter
+gsm8k-base-16k	gsm8k	base 16k	1	control	5276	95.26	94.18	96.27	1142.9	1020.2	1274.8	379	5265	1.48	7.07	54.94	57.68	1399	nvml_counter
+gsm8k-base-32k	gsm8k	base 32k	1	control	5276	95.85	94.84	96.76	1287.5	1126.5	1466.9	378	5414	0.34	6.27	63.37	66.11	1430	nvml_counter
+gsm8k-base-concise	gsm8k	base concise 4k	1	control	5276	93.27	92.0	94.45	659.2	616.3	703.9	337	3058	4.09	12.43	31.22	33.47	1397	nvml_counter
+gsm8k-nostd-c0-s1	gsm8k	no-std c=0	1	control	5276	96.15	95.19	97.06	430.2	414.8	446.8	347	951	0.08	12.74	27.79	28.9	1275	mean power (15 s nvidia-smi) x duration
+gsm8k-nostd-c0.1-s1	gsm8k	no-std c=0.1	1	control	5276	96.02	95.05	96.89	249.2	236.2	263.6	185	514	0.21	17.76	16.45	17.13	1052	mean power (15 s nvidia-smi) x duration
+gsm8k-nostd-c0.4-s1	gsm8k	no-std c=0.4	1	control	5276	95.92	94.94	96.82	214.8	200.3	231.4	135	566	0.28	18.71	14.21	14.82	957	mean power (15 s nvidia-smi) x duration
+gsm8k-rerun-c0.4-s3	gsm8k	rerun c=0.4 s3	3	control	5276	94.33	93.23	95.38	82.7	79.5	86.2	66	177	0.0	29.31	8.02	8.51	847	mean power (15 s nvidia-smi) x duration
+gsm8k-fmtfix-c0.4-s3	gsm8k	format-fix c=0.4 s3	3	control	5276	94.62	93.56	95.62	105.4	98.1	113.5	70	240	0.04	24.31	9.86	10.43	863	mean power (15 s nvidia-smi) x duration
+energy-base-conc16	cricket	base conc16 (NVML)	1	energy	2400	86.04	84.25	87.79	1579.6	1527.8	1629.5	1134	4096	9.75	2.48	146.32	170.05	1305	nvml_counter
+energy-base-conc64	cricket	base conc64 (NVML)	1	energy	2400	86.08	84.25	87.88	1608.9	1555.1	1661.4	1133	4096	10.33	5.56	71.07	82.56	1424	nvml_counter
+energy-base-conc128	cricket	base conc128 (NVML)	1	energy	2400	86.54	84.83	88.25	1575.8	1524.5	1626.2	1138	4096	9.21	7.86	48.08	55.56	1361	nvml_counter
+energy-sweep-c0-s1-conc16	cricket	c0-s1 conc16 (NVML)	1	energy	2400	99.83	99.67	99.96	848.3	832.8	863.3	765	1492	0.0	3.26	97.04	97.2	1138	nvml_counter
+energy-sweep-c0-s1-conc64	cricket	c0-s1 conc64 (NVML)	1	energy	2400	99.83	99.67	99.96	849.8	835.0	864.6	762	1498	0.0	7.15	48.56	48.65	1249	nvml_counter
+energy-sweep-c0-s1-conc128	cricket	c0-s1 conc128 (NVML)	1	energy	2400	100.0	100.0	100.0	843.8	829.0	858.3	767	1474	0.0	8.91	33.71	33.71	1082	nvml_counter
+energy-sweep-c0.1-s1-conc16	cricket	c0.1-s1 conc16 (NVML)	1	energy	2400	99.54	99.17	99.83	353.8	346.1	361.4	337	611	0.0	6.52	43.33	43.53	1018	nvml_counter
+energy-sweep-c0.1-s1-conc64	cricket	c0.1-s1 conc64 (NVML)	1	energy	2400	99.54	99.21	99.79	354.0	346.3	361.6	338	602	0.0	13.12	22.11	22.21	1044	nvml_counter
+energy-sweep-c0.1-s1-conc128	cricket	c0.1-s1 conc128 (NVML)	1	energy	2400	99.29	98.88	99.62	354.0	346.4	361.8	338	610	0.0	13.82	17.24	17.37	858	nvml_counter
+energy-sweep-c0.4-s1-conc16	cricket	c0.4-s1 conc16 (NVML)	1	energy	2400	99.58	99.21	99.88	155.0	151.7	158.2	137	272	0.0	10.92	24.21	24.31	951	nvml_counter
+energy-sweep-c0.4-s1-conc64	cricket	c0.4-s1 conc64 (NVML)	1	energy	2400	99.71	99.42	99.92	154.5	151.2	157.7	138	268	0.0	18.84	13.17	13.21	893	nvml_counter
+energy-sweep-c0.4-s1-conc128	cricket	c0.4-s1 conc128 (NVML)	1	energy	2400	99.83	99.67	99.96	153.5	150.3	156.8	138	265	0.0	19.27	10.97	10.99	761	nvml_counter
+energy-sweep-c1.0-s1-conc16	cricket	c1.0-s1 conc16 (NVML)	1	energy	2400	97.42	96.33	98.38	77.3	76.4	78.1	71	111	0.0	14.4	15.18	15.58	787	nvml_counter
+energy-sweep-c1.0-s1-conc64	cricket	c1.0-s1 conc64 (NVML)	1	energy	2400	97.58	96.46	98.54	77.2	76.5	77.9	71	112	0.0	23.78	8.67	8.89	743	nvml_counter
+energy-sweep-c1.0-s1-conc128	cricket	c1.0-s1 conc128 (NVML)	1	energy	2400	97.04	95.83	98.12	77.9	77.0	78.8	71	112	0.0	25.92	7.27	7.49	679	nvml_counter

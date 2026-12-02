@@ -1,0 +1,70 @@
+run	task	setting	job	gpus	minutes	kwh	steps_logged	spare_job	mean_power_w_per_gpu	mean_util_pct
+sweep-c0-s1	cricket	c=0	154042	16	89.8	13.13	51	0	549	22.0
+sweep-c0-s1	cricket	c=0	154043	16	29.0	4.00	10	0	517	19.3
+sweep-c0-s2	cricket	c=0	154045	16	89.8	13.30	47	0	556	22.0
+sweep-c0-s2	cricket	c=0	154046	16	40.0	5.77	15	0	541	20.9
+sweep-c0-s3	cricket	c=0	154048	16	89.8	13.47	57	0	563	22.9
+sweep-c0-s3	cricket	c=0	154049	16	17.8	2.36	5	0	498	15.4
+sweep-c0.1-s1	cricket	c=0.1	154051	16	90.0	13.15	45	0	548	23.1
+sweep-c0.1-s1	cricket	c=0.1	154052	16	36.8	5.07	20	0	517	15.3
+sweep-c0.1-s2	cricket	c=0.1	154054	16	89.8	13.54	58	0	566	20.6
+sweep-c0.1-s2	cricket	c=0.1	154055	16	16.8	2.19	5	0	490	17.4
+sweep-c0.1-s3	cricket	c=0.1	154057	16	86.8	12.87	60	0	556	23.5
+sweep-c0.1-s3	cricket	c=0.1	154058	16	7.8	0.91	0	1	440	10.1
+sweep-c0.1-s4	cricket	c=0.1	178466	16	83.5	12.25	60	0	550	23.2
+sweep-c0.1-s4	cricket	c=0.1	178467	16	9.2	1.10	0	1	447	10.5
+sweep-c0.1-s5	cricket	c=0.1	178469	16	76.5	11.22	60	0	550	21.1
+sweep-c0.1-s5	cricket	c=0.1	178470	16	9.2	1.08	0	1	439	6.3
+sweep-c0.4-s1	cricket	c=0.4	154060	16	74.5	10.69	60	0	538	23.2
+sweep-c0.4-s2	cricket	c=0.4	154062	16	69.8	10.02	60	0	539	24.2
+sweep-c0.4-s3	cricket	c=0.4	154064	16	82.8	12.06	60	0	547	19.1
+sweep-c0.4-s4	cricket	c=0.4	178472	16	78.8	11.41	60	0	544	23.4
+sweep-c0.4-s5	cricket	c=0.4	178474	16	77.5	11.35	60	0	549	19.8
+sweep-c1.0-s1	cricket	c=1.0	154067	16	58.8	8.34	60	0	533	23.9
+sweep-c1.0-s2	cricket	c=1.0	154069	16	65.0	9.20	60	0	531	24.1
+sweep-c1.0-s3	cricket	c=1.0	154071	16	58.0	8.29	60	0	536	21.8
+gated-c0.4-s1	cricket	gated 0.4	178628	16	68.8	9.74	60	0	531	22.0
+gated-c0.4-s1	cricket	gated 0.4	178629	16	9.2	1.07	0	1	434	10.2
+lagr-c0-s1	cricket	target-length	178637	16	74.3	10.72	60	0	541	23.9
+lagr-c0-s1	cricket	target-length	178638	16	9.2	1.10	0	1	446	7.0
+gated-c0.4-s2	cricket	gated 0.4	178631	16	65.8	9.45	60	0	539	21.7
+gated-c0.4-s2	cricket	gated 0.4	178632	16	9.0	1.06	0	1	444	4.6
+lagr-c0-s2	cricket	target-length	178640	16	75.0	10.74	60	0	537	23.8
+lagr-c0-s2	cricket	target-length	178641	16	8.2	0.93	0	1	421	3.0
+gated-c0.4-s3	cricket	gated 0.4	178634	16	77.5	11.26	60	0	544	22.3
+gated-c0.4-s3	cricket	gated 0.4	178635	16	9.8	1.14	0	1	438	10.5
+lagr-c0-s3	cricket	target-length	178643	16	88.5	12.83	60	0	544	20.8
+lagr-c0-s3	cricket	target-length	178644	16	10.5	1.23	0	1	438	5.8
+gsm8k-c0-s1	gsm8k	c=0	172141	16	89.5	12.77	58	0	535	19.9
+gsm8k-c0-s1	gsm8k	c=0	172714	16	21.3	2.75	5	0	485	14.5
+gsm8k-c0-s2	gsm8k	c=0	172143	16	89.8	12.61	57	0	527	18.8
+gsm8k-c0-s2	gsm8k	c=0	172715	16	16.0	2.01	5	0	472	11.2
+gsm8k-c0-s3	gsm8k	c=0	178476	16	89.8	12.83	56	0	536	16.5
+gsm8k-c0-s3	gsm8k	c=0	178477	16	17.5	2.28	5	0	488	7.3
+gsm8k-c0.1-s1	gsm8k	c=0.1	172145	16	89.3	12.30	60	0	517	17.8
+gsm8k-c0.1-s1	gsm8k	c=0.1	172716	16	9.8	1.16	0	1	446	14.2
+gsm8k-c0.1-s2	gsm8k	c=0.1	172147	16	89.5	12.54	56	0	525	17.5
+gsm8k-c0.1-s2	gsm8k	c=0.1	172717	16	14.3	1.84	5	0	482	12.1
+gsm8k-c0.1-s3	gsm8k	c=0.1	178479	16	73.0	10.30	60	0	529	16.8
+gsm8k-c0.1-s3	gsm8k	c=0.1	178480	16	9.2	1.11	0	1	451	13.8
+gsm8k-c0.4-s1	gsm8k	c=0.4	172149	16	64.2	9.01	60	0	526	18.0
+gsm8k-c0.4-s2	gsm8k	c=0.4	172151	16	68.3	9.64	60	0	529	18.4
+gsm8k-c0.4-s3	gsm8k	c=0.4	178482	16	62.5	8.77	60	0	526	19.3
+gsm8k-gated-c0.4-s1	gsm8k	gated 0.4	178646	16	81.8	11.51	60	0	528	18.7
+gsm8k-gated-c0.4-s1	gsm8k	gated 0.4	178647	16	8.8	1.02	0	1	436	5.9
+gsm8k-lagr-c0-s1	gsm8k	target-length	178652	16	89.8	12.81	59	0	535	18.3
+gsm8k-lagr-c0-s1	gsm8k	target-length	178653	16	19.8	2.54	5	0	482	15.1
+gsm8k-gated-c0.4-s2	gsm8k	gated 0.4	178649	16	80.8	10.94	60	0	508	15.9
+gsm8k-gated-c0.4-s2	gsm8k	gated 0.4	178650	16	8.5	0.99	0	1	436	6.8
+gsm8k-lagr-c0-s2	gsm8k	target-length	178655	16	89.5	12.59	52	0	527	17.9
+gsm8k-lagr-c0-s2	gsm8k	target-length	178656	16	27.5	3.75	10	0	512	15.0
+gsm8k-nostd-c0-s1	gsm8k	no-std c=0	186605	16	90.0	12.76	52	0	531	17.1
+gsm8k-nostd-c0-s1	gsm8k	no-std c=0	186606	16	27.0	3.62	10	0	503	15.5
+gsm8k-nostd-c0.1-s1	gsm8k	no-std c=0.1	186608	16	89.8	12.48	55	0	521	17.1
+gsm8k-nostd-c0.1-s1	gsm8k	no-std c=0.1	186609	16	26.2	3.50	10	0	500	15.4
+gsm8k-nostd-c0.4-s1	gsm8k	no-std c=0.4	186611	16	88.0	12.10	60	0	515	16.4
+gsm8k-nostd-c0.4-s1	gsm8k	no-std c=0.4	186612	16	9.0	1.05	0	1	438	9.2
+gsm8k-rerun-c0.4-s3	gsm8k	rerun c=0.4 s3	186614	16	75.0	10.48	60	0	524	19.2
+gsm8k-rerun-c0.4-s3	gsm8k	rerun c=0.4 s3	186615	16	8.5	0.98	0	1	433	2.9
+gsm8k-fmtfix-c0.4-s3	gsm8k	format-fix c=0.4 s3	186821	16	71.5	9.85	60	0	516	17.3
+gsm8k-fmtfix-c0.4-s3	gsm8k	format-fix c=0.4 s3	186822	16	8.8	1.02	0	1	438	10.7

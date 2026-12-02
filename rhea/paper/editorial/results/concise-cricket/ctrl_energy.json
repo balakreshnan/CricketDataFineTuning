@@ -1,0 +1,20 @@
+{
+ "idle_power_w": 478.44496551724137,
+ "idle_samples": 58,
+ "base-c64-t4096": {
+  "answers": 2400,
+  "correct": 2137,
+  "accuracy": 0.8904166666666666,
+  "seconds": 425.62716269493103,
+  "output_tokens": 3235367,
+  "mean_output_tokens": 1348.0695833333334,
+  "answers_per_s": 5.6387378681473015,
+  "avg_power_w": 1275.0767301484987,
+  "energy_wh": 150.75202524206546,
+  "energy_method": "nvml_counter",
+  "mwh_per_answer": 62.813343850860605,
+  "mwh_per_correct": 70.54376473657719,
+  "energy_above_idle_wh": 94.18558824796058,
+  "mwh_per_correct_above_idle": 44.07374274588703
+ }
+}

@@ -1,0 +1,18 @@
+task	setting	runs	runs_with_spare_job	job_minutes_all	kwh_all	job_minutes_training_only	kwh_training_only
+cricket	c=0	3	0	118.7	17.34	118.7	17.34
+cricket	c=0.1	5	3	101.3	14.68	96.0	14.06
+cricket	c=0.4	5	0	76.7	11.11	76.7	11.11
+cricket	c=1.0	3	0	60.6	8.61	60.6	8.61
+cricket	gated 0.4	3	3	80.0	11.24	70.7	10.15
+cricket	target-length	3	3	88.6	12.52	79.3	11.43
+gsm8k	c=0	3	0	107.9	15.08	107.9	15.08
+gsm8k	c=0.1	3	2	95.0	13.08	88.7	12.33
+gsm8k	c=0.4	3	0	65.0	9.14	65.0	9.14
+gsm8k	gated 0.4	2	2	89.9	12.23	81.3	11.22
+gsm8k	target-length	2	0	113.3	15.85	113.3	15.85
+gsm8k	no-std c=0	1	0	117.0	16.38	117.0	16.38
+gsm8k	no-std c=0.1	1	0	116.0	15.98	116.0	15.98
+gsm8k	no-std c=0.4	1	1	97.0	13.15	88.0	12.10
+gsm8k	rerun c=0.4 s3	1	1	83.5	11.46	75.0	10.48
+gsm8k	format-fix c=0.4 s3	1	1	80.3	10.87	71.5	9.85
+ALL 35 sweep runs (totals)				3144	446.1	3025	432.2

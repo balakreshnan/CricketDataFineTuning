@@ -1,0 +1,270 @@
+{
+ "bootstrap": {
+  "replicates": 10000,
+  "seed": 20261130,
+  "unit": "question id (all sampled answers carried together)",
+  "cricket": "stratified by the three question categories",
+  "interval": "95% percentile",
+  "note": "conditional on the evaluated checkpoints; paired through shared question resamples"
+ },
+ "evaluations": [
+  {
+   "name": "cricket-base-eval1",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/nemorl-cricket-1124/gym/base.jsonl"
+  },
+  {
+   "name": "cricket-base-eval2",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/nemorl-cricket-1124/gym-energy/base.jsonl"
+  },
+  {
+   "name": "sweep-c0-s1",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/sweep-c0-s1/gym/tuned.jsonl"
+  },
+  {
+   "name": "sweep-c0-s2",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/sweep-c0-s2/gym/tuned.jsonl"
+  },
+  {
+   "name": "sweep-c0-s3",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/sweep-c0-s3/gym/tuned.jsonl"
+  },
+  {
+   "name": "sweep-c0.1-s1",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/sweep-c0.1-s1/gym/tuned.jsonl"
+  },
+  {
+   "name": "sweep-c0.1-s2",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/sweep-c0.1-s2/gym/tuned.jsonl"
+  },
+  {
+   "name": "sweep-c0.1-s3",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/sweep-c0.1-s3/gym/tuned.jsonl"
+  },
+  {
+   "name": "sweep-c0.1-s4",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/sweep-c0.1-s4/gym/tuned.jsonl"
+  },
+  {
+   "name": "sweep-c0.1-s5",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/sweep-c0.1-s5/gym/tuned.jsonl"
+  },
+  {
+   "name": "sweep-c0.4-s1",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/sweep-c0.4-s1/gym/tuned.jsonl"
+  },
+  {
+   "name": "sweep-c0.4-s2",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/sweep-c0.4-s2/gym/tuned.jsonl"
+  },
+  {
+   "name": "sweep-c0.4-s3",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/sweep-c0.4-s3/gym/tuned.jsonl"
+  },
+  {
+   "name": "sweep-c0.4-s4",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/sweep-c0.4-s4/gym/tuned.jsonl"
+  },
+  {
+   "name": "sweep-c0.4-s5",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/sweep-c0.4-s5/gym/tuned.jsonl"
+  },
+  {
+   "name": "sweep-c1.0-s1",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/sweep-c1.0-s1/gym/tuned.jsonl"
+  },
+  {
+   "name": "sweep-c1.0-s2",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/sweep-c1.0-s2/gym/tuned.jsonl"
+  },
+  {
+   "name": "sweep-c1.0-s3",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/sweep-c1.0-s3/gym/tuned.jsonl"
+  },
+  {
+   "name": "gated-c0.4-s1",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gated-c0.4-s1/gym/tuned.jsonl"
+  },
+  {
+   "name": "lagr-c0-s1",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/lagr-c0-s1/gym/tuned.jsonl"
+  },
+  {
+   "name": "gated-c0.4-s2",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gated-c0.4-s2/gym/tuned.jsonl"
+  },
+  {
+   "name": "lagr-c0-s2",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/lagr-c0-s2/gym/tuned.jsonl"
+  },
+  {
+   "name": "gated-c0.4-s3",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gated-c0.4-s3/gym/tuned.jsonl"
+  },
+  {
+   "name": "lagr-c0-s3",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/lagr-c0-s3/gym/tuned.jsonl"
+  },
+  {
+   "name": "gsm8k-base",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gsm8k-base/gym/base.jsonl"
+  },
+  {
+   "name": "gsm8k-c0-s1",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gsm8k-c0-s1/gym/tuned.jsonl"
+  },
+  {
+   "name": "gsm8k-c0-s2",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gsm8k-c0-s2/gym/tuned.jsonl"
+  },
+  {
+   "name": "gsm8k-c0-s3",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gsm8k-c0-s3/gym/tuned.jsonl"
+  },
+  {
+   "name": "gsm8k-c0.1-s1",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gsm8k-c0.1-s1/gym/tuned.jsonl"
+  },
+  {
+   "name": "gsm8k-c0.1-s2",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gsm8k-c0.1-s2/gym/tuned.jsonl"
+  },
+  {
+   "name": "gsm8k-c0.1-s3",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gsm8k-c0.1-s3/gym/tuned.jsonl"
+  },
+  {
+   "name": "gsm8k-c0.4-s1",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gsm8k-c0.4-s1/gym/tuned.jsonl"
+  },
+  {
+   "name": "gsm8k-c0.4-s2",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gsm8k-c0.4-s2/gym/tuned.jsonl"
+  },
+  {
+   "name": "gsm8k-c0.4-s3",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gsm8k-c0.4-s3/gym/tuned.jsonl"
+  },
+  {
+   "name": "gsm8k-gated-c0.4-s1",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gsm8k-gated-c0.4-s1/gym/tuned.jsonl"
+  },
+  {
+   "name": "gsm8k-lagr-c0-s1",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gsm8k-lagr-c0-s1/gym/tuned.jsonl"
+  },
+  {
+   "name": "gsm8k-gated-c0.4-s2",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gsm8k-gated-c0.4-s2/gym/tuned.jsonl"
+  },
+  {
+   "name": "gsm8k-lagr-c0-s2",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gsm8k-lagr-c0-s2/gym/tuned.jsonl"
+  },
+  {
+   "name": "cricket-base-16k",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/ctrl-1130/long-cricket/base-c64-t16384.jsonl"
+  },
+  {
+   "name": "cricket-base-32k",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/ctrl-1130/long-cricket/base-c64-t32768.jsonl"
+  },
+  {
+   "name": "cricket-base-concise",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/ctrl-1130/concise-cricket/base-c64-t4096.jsonl"
+  },
+  {
+   "name": "gsm8k-base-16k",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/ctrl-1130/long-gsm8k/base-c64-t16384.jsonl"
+  },
+  {
+   "name": "gsm8k-base-32k",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/ctrl-1130/long-gsm8k/base-c64-t32768.jsonl"
+  },
+  {
+   "name": "gsm8k-base-concise",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/ctrl-1130/concise-gsm8k/base-c64-t4096.jsonl"
+  },
+  {
+   "name": "gsm8k-nostd-c0-s1",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gsm8k-nostd-c0-s1/gym/tuned.jsonl"
+  },
+  {
+   "name": "gsm8k-nostd-c0.1-s1",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gsm8k-nostd-c0.1-s1/gym/tuned.jsonl"
+  },
+  {
+   "name": "gsm8k-nostd-c0.4-s1",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gsm8k-nostd-c0.4-s1/gym/tuned.jsonl"
+  },
+  {
+   "name": "gsm8k-rerun-c0.4-s3",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gsm8k-rerun-c0.4-s3/gym/tuned.jsonl"
+  },
+  {
+   "name": "gsm8k-fmtfix-c0.4-s3",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/gsm8k-fmtfix-c0.4-s3/gym/tuned.jsonl"
+  },
+  {
+   "name": "energy-base-conc16",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/ctrl-1130/energy-base/base-c16-t4096.jsonl"
+  },
+  {
+   "name": "energy-base-conc64",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/ctrl-1130/energy-base/base-c64-t4096.jsonl"
+  },
+  {
+   "name": "energy-base-conc128",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/ctrl-1130/energy-base/base-c128-t4096.jsonl"
+  },
+  {
+   "name": "energy-sweep-c0-s1-conc16",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/ctrl-1130/energy-sweep-c0-s1/tuned-c16-t4096.jsonl"
+  },
+  {
+   "name": "energy-sweep-c0-s1-conc64",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/ctrl-1130/energy-sweep-c0-s1/tuned-c64-t4096.jsonl"
+  },
+  {
+   "name": "energy-sweep-c0-s1-conc128",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/ctrl-1130/energy-sweep-c0-s1/tuned-c128-t4096.jsonl"
+  },
+  {
+   "name": "energy-sweep-c0.1-s1-conc16",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/ctrl-1130/energy-sweep-c0.1-s1/tuned-c16-t4096.jsonl"
+  },
+  {
+   "name": "energy-sweep-c0.1-s1-conc64",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/ctrl-1130/energy-sweep-c0.1-s1/tuned-c64-t4096.jsonl"
+  },
+  {
+   "name": "energy-sweep-c0.1-s1-conc128",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/ctrl-1130/energy-sweep-c0.1-s1/tuned-c128-t4096.jsonl"
+  },
+  {
+   "name": "energy-sweep-c0.4-s1-conc16",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/ctrl-1130/energy-sweep-c0.4-s1/tuned-c16-t4096.jsonl"
+  },
+  {
+   "name": "energy-sweep-c0.4-s1-conc64",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/ctrl-1130/energy-sweep-c0.4-s1/tuned-c64-t4096.jsonl"
+  },
+  {
+   "name": "energy-sweep-c0.4-s1-conc128",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/ctrl-1130/energy-sweep-c0.4-s1/tuned-c128-t4096.jsonl"
+  },
+  {
+   "name": "energy-sweep-c1.0-s1-conc16",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/ctrl-1130/energy-sweep-c1.0-s1/tuned-c16-t4096.jsonl"
+  },
+  {
+   "name": "energy-sweep-c1.0-s1-conc64",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/ctrl-1130/energy-sweep-c1.0-s1/tuned-c64-t4096.jsonl"
+  },
+  {
+   "name": "energy-sweep-c1.0-s1-conc128",
+   "path": "/lustre/fsw/general_sa/bbalakreshna/nemotron-rhea/runs/ctrl-1130/energy-sweep-c1.0-s1/tuned-c128-t4096.jsonl"
+  }
+ ],
+ "reference_config": "gsm8k-c0-s1",
+ "created": "2026-11-30 15:08:37"
+}

@@ -1,0 +1,8 @@
+--- reference:gsm8k-c0-s1
++++ gsm8k-c0-s3
+@@ -37 +37 @@
+-    seed: 1
++    seed: 3
+@@ -172 +172 @@
+-  seed: 1
++  seed: 3

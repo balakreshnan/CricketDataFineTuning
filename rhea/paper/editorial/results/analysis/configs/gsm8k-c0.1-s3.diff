@@ -1,0 +1,16 @@
+--- reference:gsm8k-c0-s1
++++ gsm8k-c0.1-s3
+@@ -37 +37 @@
+-    seed: 1
++    seed: 3
+@@ -118,2 +118,2 @@
+-    - resources_servers/cricket_qa/configs/cricket_qa_len0.yaml
+-    nemo_gym_log_dir: /lustre/fsw/general_sa/bbalakreshna/nemo-rl/runs/<RUN>/logs/exp_002/nemo_gym
++    - resources_servers/cricket_qa/configs/cricket_qa_len0.1.yaml
++    nemo_gym_log_dir: /lustre/fsw/general_sa/bbalakreshna/nemo-rl/runs/<RUN>/logs/exp_001/nemo_gym
+@@ -172 +172 @@
+-  seed: 1
++  seed: 3
+@@ -190 +190 @@
+-  log_dir: /lustre/fsw/general_sa/bbalakreshna/nemo-rl/runs/<RUN>/logs/exp_002
++  log_dir: /lustre/fsw/general_sa/bbalakreshna/nemo-rl/runs/<RUN>/logs/exp_001

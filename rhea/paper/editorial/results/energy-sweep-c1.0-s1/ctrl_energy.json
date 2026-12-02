@@ -1,0 +1,52 @@
+{
+ "idle_power_w": 487.5015263157895,
+ "idle_samples": 57,
+ "tuned-c16-t4096": {
+  "answers": 2400,
+  "correct": 2338,
+  "accuracy": 0.9741666666666666,
+  "seconds": 166.68987655639648,
+  "output_tokens": 185483,
+  "mean_output_tokens": 77.28458333333333,
+  "answers_per_s": 14.39799494475001,
+  "avg_power_w": 786.9003343888338,
+  "energy_wh": 36.43564433373939,
+  "energy_method": "nvml_counter",
+  "mwh_per_answer": 15.181518472391412,
+  "mwh_per_correct": 15.584107927176811,
+  "energy_above_idle_wh": 13.86298621078555,
+  "mwh_per_correct_above_idle": 5.929420962696985
+ },
+ "tuned-c64-t4096": {
+  "answers": 2400,
+  "correct": 2342,
+  "accuracy": 0.9758333333333333,
+  "seconds": 100.90925908088684,
+  "output_tokens": 185366,
+  "mean_output_tokens": 77.23583333333333,
+  "answers_per_s": 23.7837441465724,
+  "avg_power_w": 742.6484048431373,
+  "energy_wh": 20.816694525089854,
+  "energy_method": "nvml_counter",
+  "mwh_per_answer": 8.673622718787438,
+  "mwh_per_correct": 8.888426355717273,
+  "energy_above_idle_wh": 7.151856241387694,
+  "mwh_per_correct_above_idle": 3.053738787953755
+ },
+ "tuned-c128-t4096": {
+  "answers": 2400,
+  "correct": 2329,
+  "accuracy": 0.9704166666666667,
+  "seconds": 92.60500884056091,
+  "output_tokens": 186884,
+  "mean_output_tokens": 77.86833333333334,
+  "answers_per_s": 25.91652471122925,
+  "avg_power_w": 678.5333823402216,
+  "energy_wh": 17.454330519508865,
+  "energy_method": "nvml_counter",
+  "mwh_per_answer": 7.272637716462027,
+  "mwh_per_correct": 7.494345435598483,
+  "energy_above_idle_wh": 4.9140296433253585,
+  "mwh_per_correct_above_idle": 2.1099311478425755
+ }
+}
